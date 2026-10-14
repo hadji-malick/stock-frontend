@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Login from './components/Login';
@@ -2802,67 +2803,172 @@ const exportExcel = () => {
 }
 
 // ==================== COMMANDE CLIENT PANEL ====================
-function CommandeClientPanel({ produits, user }) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [panier, setPanier] = useState([]);
-  const [quantites, setQuantites] = useState({});
-  const [clientNom, setClientNom] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState(null);
-  const [printerName, setPrinterName] = useState(localStorage.getItem('printerName') || '');
-  const [showPrinterPicker, setShowPrinterPicker] = useState(false);
-  const [printers, setPrinters] = useState([]);
+function CommandeClientPanel({ user }) {
+  const auth = useAuth();
+  const currentUser = user || auth?.user;
+
+  // ===== ÉTATS =====
+  const [produits, setProduits] = useState([]);
   const [zones, setZones] = useState([]);
-  const [zoneId, setZoneId] = useState('');
-  const [adresseClient, setAdresseClient] = useState('');
-  const [contactClient, setContactClient] = useState('');
+  const [loadingProduits, setLoadingProduits] = useState(true);
+  const [search, setSearch] = useState('');
+  const [quantites, setQuantites] = useState({});
+  const [panier, setPanier] = useState([]);
+
+  const [clientNom, setClientNom] = useState('');
+  const [clientAdresse, setClientAdresse] = useState('');
+  const [clientContact, setClientContact] = useState('');
   const [interlocuteur, setInterlocuteur] = useState('');
   const [transporteur, setTransporteur] = useState('');
+  const [zoneId, setZoneId] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
 
-  const avatarColors = ['#3b82f6', '#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#14b8a6', '#f97316'];
-  const colorFor = (name = '') => { let h = 0; for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h); return avatarColors[Math.abs(h) % avatarColors.length]; };
-  const initialsFor = (name = '') => name.split(' ').filter(Boolean).map(n => n[0]).join('').toUpperCase().slice(0, 2) || '?';
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null);
 
-  const setQty = (produitId, value, maxStock) => {
-    let q = parseInt(value) || 0;
-    if (q < 1) q = 1;
-    if (q > maxStock) q = maxStock;
-    setQuantites({ ...quantites, [produitId]: q });
+  // ===== OUTILS LOCAUX =====
+  const fmt = (n) => Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  const authConfig = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+  const PALETTE = ['#f59e0b', '#f97316', '#14b8a6', '#6366f1', '#ef4444', '#3b82f6'];
+  const initiales = (nom = '') => {
+    const mots = nom.trim().split(/\s+/).filter(Boolean);
+    if (mots.length === 0) return '?';
+    if (mots.length === 1) return mots[0][0].toUpperCase();
+    return (mots[0][0] + mots[1][0]).toUpperCase();
+  };
+
+  const S = {
+    card: { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 20, boxShadow: 'var(--shadow)' },
+    input: {
+      width: '100%', padding: '10px 14px', border: '1px solid var(--input-border)', borderRadius: 12,
+      fontSize: 14, background: 'var(--bg-input)', color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box',
+    },
+    stepBtn: {
+      width: 28, height: 28, border: 'none', background: 'var(--bg-btn-secondary)',
+      color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer', fontSize: 14,
+    },
+  };
+
+  // ===== CHARGEMENT =====
+  const fetchProduits = async () => {
+    setLoadingProduits(true);
+    try {
+      const res = await axios.get('http://localhost:8080/api/produits', authConfig());
+      setProduits(res.data);
+    } catch (err) {
+      toast.error('Erreur de chargement des produits');
+    } finally {
+      setLoadingProduits(false);
+    }
   };
 
   useEffect(() => {
-    axios.get('http://localhost:8080/api/zones-livraison').then(res => setZones(res.data)).catch(() => {});
+    fetchProduits();
+    axios.get('http://localhost:8080/api/zones-livraison', authConfig())
+      .then(res => setZones(res.data))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const zoneSelectionnee = zones.find(z => z.id === parseInt(zoneId));
-  const fraisTransportSelectionne = zoneSelectionnee?.prixTransport || 0;
+  // ===== CALCULS =====
+  const termes = search.trim().toLowerCase();
+  const produitsFiltres = produits.filter(p =>
+    (p.quantiteStock || 0) > 0 &&
+    ((p.nom || '').toLowerCase().includes(termes) ||
+      (p.reference || '').toLowerCase().includes(termes) ||
+      (p.marque || '').toLowerCase().includes(termes))
+  );
 
-  const ajouterAuPanier = (produit) => {
-    const qty = quantites[produit.id] || 1;
-    if (qty > produit.quantiteStock) { toast.error(`Stock insuffisant pour ${produit.nom}`); return; }
-    setPanier(prev => {
-      const existing = prev.find(i => i.id === produit.id);
-      if (existing) {
-        if (existing.quantite + qty > produit.quantiteStock) { toast.error('Stock maximum atteint'); return prev; }
-        return prev.map(i => i.id === produit.id ? { ...i, quantite: i.quantite + qty } : i);
-      }
-      return [...prev, { ...produit, quantite: qty }];
-    });
-    toast.success(`${qty} x ${produit.nom} ajouté`);
+  const nbArticles = panier.reduce((s, i) => s + i.quantite, 0);
+  const totalProduits = panier.reduce((s, i) => s + i.prixVente * i.quantite, 0);
+  const zoneSelectionnee = zones.find(z => String(z.id) === String(zoneId));
+  const fraisTransport = zoneSelectionnee ? (zoneSelectionnee.prixTransport || 0) : 0;
+  const total = totalProduits + fraisTransport;
+
+  // ===== ACTIONS PANIER =====
+  const getQte = (id) => quantites[id] || 1;
+
+  const setQte = (id, valeur, max) => {
+    let n = parseInt(valeur, 10);
+    if (isNaN(n) || n < 1) n = 1;
+    if (n > max) n = max;
+    setQuantites(prev => ({ ...prev, [id]: n }));
   };
 
   const retirerDuPanier = (id) => setPanier(prev => prev.filter(i => i.id !== id));
-  const modifierQuantite = (id, newQty, maxStock) => {
-    if (newQty < 1) return retirerDuPanier(id);
-    if (newQty > maxStock) { toast.error(`Stock maximum: ${maxStock}`); return; }
-    setPanier(prev => prev.map(i => i.id === id ? { ...i, quantite: newQty } : i));
+
+  const ajouterAuPanier = (p) => {
+    const qte = getQte(p.id);
+    const existant = panier.find(i => i.id === p.id);
+    const dejaDansPanier = existant ? existant.quantite : 0;
+    if (dejaDansPanier + qte > p.quantiteStock) {
+      toast.error(`Stock insuffisant pour ${p.nom} (disponible : ${p.quantiteStock})`);
+      return;
+    }
+    if (existant) {
+      setPanier(panier.map(i => i.id === p.id ? { ...i, quantite: i.quantite + qte } : i));
+    } else {
+      setPanier([...panier, { id: p.id, nom: p.nom, prixVente: p.prixVente || 0, quantiteStock: p.quantiteStock, quantite: qte }]);
+    }
+    setQuantites(prev => ({ ...prev, [p.id]: 1 }));
+    toast.success(`${qte} × ${p.nom} ajouté`);
   };
 
-  const totalProduitsHT = panier.reduce((s, i) => s + i.prixVente * i.quantite, 0);
-  const totalHT = totalProduitsHT + fraisTransportSelectionne;
-  const tva = totalHT * TAUX_TVA;
-  const total = totalHT + tva;
+  const modifierQuantite = (id, nouvelle) => {
+    const item = panier.find(i => i.id === id);
+    if (!item) return;
+    if (nouvelle < 1) { retirerDuPanier(id); return; }
+    if (nouvelle > item.quantiteStock) { toast.error(`Stock maximum : ${item.quantiteStock}`); return; }
+    setPanier(panier.map(i => i.id === id ? { ...i, quantite: nouvelle } : i));
+  };
 
+  // ===== CRÉATION DE LA COMMANDE =====
+  const creerCommande = async () => {
+    if (!panier.length) { toast.error('Ajoutez au moins un produit'); return; }
+    setSubmitting(true);
+    try {
+      const payload = {
+        clientNom: clientNom.trim() || null,
+        clientAdresse: clientAdresse.trim() || null,
+        clientContact: clientContact.trim() || null,
+        interlocuteur: interlocuteur.trim() || null,
+        transporteur: transporteur.trim() || null,
+        zoneLivraisonId: zoneId ? parseInt(zoneId, 10) : null,
+        lignes: panier.map(i => ({ produitId: i.id, quantite: i.quantite })),
+      };
+      const res = await axios.post('http://localhost:8080/api/commandes-client', payload, authConfig());
+      const code = res.data?.commande?.code || res.data?.code;
+      if (!code) throw new Error('Code de commande absent de la réponse du serveur');
+
+      setResult({
+        code,
+        clientNom: clientNom.trim(),
+        items: panier,
+        totalProduits,
+        fraisTransport,
+        zoneNom: zoneSelectionnee ? zoneSelectionnee.nom : '',
+        total,
+      });
+      toast.success('Commande créée avec succès');
+    } catch (err) {
+      toast.error(err.response?.data?.error || err.message || 'Erreur lors de la création');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const nouvelleCommande = () => {
+    setResult(null);
+    setPanier([]);
+    setQuantites({});
+    setSearch('');
+    setClientNom(''); setClientAdresse(''); setClientContact(''); setInterlocuteur(''); setTransporteur('');
+    setZoneId('');
+    setShowDetails(false);
+    fetchProduits();
+  };
+
+  // ===== FACTURE PRO FORMA (PDF) =====
   const genererFactureProForma = async () => {
     if (!panier.length) { toast.error('Ajoutez au moins un produit'); return; }
     try {
@@ -2890,33 +2996,43 @@ function CommandeClientPanel({ produits, user }) {
       doc.setFontSize(9);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(100);
+      const infoLines = [
+        `N° ${numeroPF}`,
+        `Date d'émission : ${dateEmission.toLocaleDateString('fr-FR')}`,
+        `Valable jusqu'au : ${dateValidite.toLocaleDateString('fr-FR')}`,
+        `Technico-commercial : ${currentUser?.nom || ''}`,
+      ];
+      if (clientNom.trim()) infoLines.push(`Client : ${clientNom.trim()}`);
+      if (clientAdresse.trim()) infoLines.push(`Adresse : ${clientAdresse.trim()}`);
+      if (clientContact.trim()) infoLines.push(`Contact : ${clientContact.trim()}`);
+      if (zoneSelectionnee) infoLines.push(`Zone de livraison : ${zoneSelectionnee.nom}`);
       let yInfo = headerH + 26;
-      doc.text(`N° ${numeroPF}`, 14, yInfo); yInfo += 6;
-      doc.text(`Date d'émission : ${dateEmission.toLocaleDateString('fr-FR')}`, 14, yInfo); yInfo += 6;
-      doc.text(`Valable jusqu'au : ${dateValidite.toLocaleDateString('fr-FR')}`, 14, yInfo); yInfo += 6;
-      doc.text(`Technico-commercial : ${user?.nom || ''}`, 14, yInfo); yInfo += 6;
-      if (clientNom) { doc.text(`Client : ${clientNom}`, 14, yInfo); yInfo += 6; }
+      infoLines.forEach(l => { doc.text(l, 14, yInfo); yInfo += 6; });
 
-      const totalProduitsHT = panier.reduce((s, i) => s + i.prixVente * i.quantite, 0);
-      const totalHTProForma = Math.round(totalProduitsHT + fraisTransportSelectionne);
-      const tvaProForma = Math.round(totalHTProForma * 0.18);
-      const ttc = totalHTProForma + tvaProForma;
+      // Calculs indépendants, recalculés depuis le panier
+      const produitsHT = panier.reduce((s, i) => s + i.prixVente * i.quantite, 0);
+      const transport = fraisTransport;
+      const totalHT = Math.round(produitsHT + transport);
+      const tva = Math.round(totalHT * 0.18);
+      const ttc = totalHT + tva;
+
+      const body = panier.map(l => [
+        l.nom,
+        l.quantite.toString(),
+        `${fmt(l.prixVente)} FCFA`,
+        `${fmt(l.prixVente * l.quantite)} FCFA`,
+      ]);
+      if (transport > 0) {
+        body.push([`Transport (${zoneSelectionnee?.nom || ''})`, '1', `${fmt(transport)} FCFA`, `${fmt(transport)} FCFA`]);
+      }
 
       autoTable(doc, {
         head: [['Produit', 'Quantité', 'Prix unitaire HT', 'Total HT']],
-        body: [
-          ...panier.map(l => [
-            l.nom,
-            l.quantite.toString(),
-            `${formatFCFA(l.prixVente)} FCFA`,
-            `${formatFCFA(l.prixVente * l.quantite)} FCFA`
-          ]),
-          ...(fraisTransportSelectionne > 0 ? [[`Transport (${zoneSelectionnee?.nom})`, '1', `${formatFCFA(fraisTransportSelectionne)} FCFA`, `${formatFCFA(fraisTransportSelectionne)} FCFA`]] : []),
-        ],
-        startY: yInfo + 6,
-        margin: { left: 14, right: 14 },
+        body,
+        startY: yInfo + 4,
+        margin: { top: 20, left: 14, right: 14, bottom: footerH + 10 },
         tableWidth: 182,
-        styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 7, lineColor: [226, 232, 240], lineWidth: 0.2, overflow: 'linebreak', valign: 'middle' },
+        styles: { font: 'helvetica', fontSize: 9.5, cellPadding: 6, lineColor: [226, 232, 240], lineWidth: 0.2, overflow: 'linebreak', valign: 'middle' },
         headStyles: { fillColor: [30, 27, 75], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 9.5 },
         columnStyles: {
           0: { cellWidth: 62 },
@@ -2926,22 +3042,28 @@ function CommandeClientPanel({ produits, user }) {
         },
       });
 
+      let y = doc.lastAutoTable.finalY + 12;
+      const boxH = 44;
+      const bottomLimit = pageHeight - footerH - 6;
+      if (y + boxH + 22 > bottomLimit) {
+        doc.addPage();
+        y = 20;
+      }
+
+      // Encart des totaux
       const boxW = 90;
       const boxX = pageWidth - 14 - boxW;
-      let y = doc.lastAutoTable.finalY + 14;
-
       doc.setDrawColor(226, 232, 240);
       doc.setFillColor(248, 250, 252);
-      doc.roundedRect(boxX, y, boxW, 44, 3, 3, 'FD');
+      doc.roundedRect(boxX, y, boxW, boxH, 3, 3, 'FD');
 
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(71, 85, 105);
       doc.text('Sous-total HT', boxX + 8, y + 12);
-      doc.text(`${formatFCFA(totalHTProForma)} FCFA`, boxX + boxW - 8, y + 12, { align: 'right' });
-
+      doc.text(`${fmt(totalHT)} FCFA`, boxX + boxW - 8, y + 12, { align: 'right' });
       doc.text('TVA (18%)', boxX + 8, y + 22);
-      doc.text(`${formatFCFA(tvaProForma)} FCFA`, boxX + boxW - 8, y + 22, { align: 'right' });
+      doc.text(`${fmt(tva)} FCFA`, boxX + boxW - 8, y + 22, { align: 'right' });
 
       doc.setDrawColor(30, 27, 75);
       doc.line(boxX + 8, y + 27, boxX + boxW - 8, y + 27);
@@ -2950,18 +3072,24 @@ function CommandeClientPanel({ produits, user }) {
       doc.setFontSize(12.5);
       doc.setTextColor(30, 27, 75);
       doc.text('TOTAL TTC', boxX + 8, y + 37);
-      doc.text(`${formatFCFA(ttc)} FCFA`, boxX + boxW - 8, y + 37, { align: 'right' });
+      doc.text(`${fmt(ttc)} FCFA`, boxX + boxW - 8, y + 37, { align: 'right' });
 
-      y += 56;
+      // Mention légale
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(8);
       doc.setTextColor(148, 163, 184);
       doc.text(
         "Ce document est une facture pro forma, sans valeur comptable ni fiscale. Il ne constitue pas une facture définitive et ne peut servir de preuve de paiement.",
-        14, y, { maxWidth: 182 }
+        14, y + boxH + 12, { maxWidth: 182 }
       );
 
-      doc.addImage(footer.dataUrl, 'PNG', 0, pageHeight - footerH, pageWidth, footerH);
+      // Pied de page officiel sur chaque page
+      const totalPages = doc.internal.getNumberOfPages();
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.addImage(footer.dataUrl, 'PNG', 0, pageHeight - footerH, pageWidth, footerH);
+      }
+
       doc.save(`facture_proforma_${numeroPF}.pdf`);
     } catch (err) {
       toast.error('Erreur lors de la génération du document');
@@ -2969,230 +3097,324 @@ function CommandeClientPanel({ produits, user }) {
     }
   };
 
-  const creerCommande = async () => {
-    if (!panier.length) { toast.error('Ajoutez au moins un produit'); return; }
-    setSubmitting(true);
-    try {
-      const token = localStorage.getItem('token');
-      const lignes = panier.map(i => ({ produitId: i.id, quantite: i.quantite }));
-      const res = await axios.post('http://localhost:8080/api/commandes-client', {
-        clientNom,
-        lignes,
-        zoneLivraisonId: zoneId ? parseInt(zoneId) : null,
-        adresse: adresseClient || undefined,
-        contact: contactClient || undefined,
-        interlocuteur: interlocuteur || undefined,
-        transporteur: transporteur || undefined,
-      }, { headers: { Authorization: `Bearer ${token}` } });
-      setResult({ commande: res.data, lignes: panier, total: res.data.montantTotal });
-      toast.success('Commande créée avec succès');
-    } catch (err) {
-      notifyError(err);
-    } finally { setSubmitting(false); }
-  };
-
-  const nouvelleCommande = () => {
-    setPanier([]); setQuantites({}); setClientNom(''); setResult(null); setSearchTerm('');
-    setAdresseClient(''); setContactClient(''); setInterlocuteur(''); setTransporteur(''); setZoneId('');
-  };
-
-  const filteredProduits = produits.filter(p => p.quantiteStock > 0 && (p.nom?.toLowerCase().includes(searchTerm.toLowerCase()) || p.reference?.toLowerCase().includes(searchTerm.toLowerCase())));
-
+  // =====================================================
+  //  ÉCRAN 2 : COMMANDE CRÉÉE (coupon à remettre au client)
+  // =====================================================
   if (result) {
     return (
-      <div style={{ display: 'flex', justifyContent: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', padding: '10px 0' }}>
         <style>{`
           @media print {
-            body * { visibility: hidden; }
-            .pt-coupon, .pt-coupon * { visibility: visible; }
-            .pt-coupon { position: absolute; top: 0; left: 0; width: 100%; }
+            body * { visibility: hidden !important; }
+            .pt-coupon, .pt-coupon * { visibility: visible !important; }
+            .pt-coupon { position: absolute; top: 0; left: 0; width: 100%; box-shadow: none !important; border: none !important; }
             .pt-print-hide { display: none !important; }
           }
         `}</style>
-        <div className="pt-coupon" style={{ ...styles.card, maxWidth: 420, width: '100%', textAlign: 'center' }}>
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#10b981', marginBottom: 4 }}>✅ Commande créée</div>
+
+        <div className="pt-coupon" style={{ ...S.card, maxWidth: 440, width: '100%', textAlign: 'center', padding: 28 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: '#10b981', marginBottom: 4 }}>✅ Commande créée</div>
           <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 20 }}>À remettre au client pour la caisse</div>
 
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}>
             <div style={{ background: 'white', padding: 14, borderRadius: 16, border: '1px solid var(--border-color)' }}>
-              <QRCodeSVG value={result.commande.code} size={160} />
+              <QRCodeSVG value={result.code} size={160} />
             </div>
           </div>
 
           <div style={{
             fontFamily: 'monospace', fontSize: 30, fontWeight: 800, letterSpacing: 4, color: 'var(--text-primary)',
-            background: 'var(--bg-table-row-hover)', borderRadius: 14, padding: '12px 20px', marginBottom: 18,
-          }}>{result.commande.code}</div>
+            background: 'var(--bg-table-row-hover)', borderRadius: 14, padding: '12px 20px', marginBottom: 6,
+          }}>{result.code}</div>
 
-          {result.commande.clientNom && (
-            <div className="pt-print-hide" style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 10 }}>Client : <strong>{result.commande.clientNom}</strong></div>
+          {result.clientNom && (
+            <div className="pt-print-hide" style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '10px 0' }}>
+              Client : <strong>{result.clientNom}</strong>
+            </div>
           )}
 
-          <div className="pt-print-hide" style={{ textAlign: 'left', margin: '18px 0', borderTop: '1px dashed var(--border-color)', paddingTop: 14 }}>
-            {result.lignes.map(l => (
-              <div key={l.id || `${l.produitId}-${l.quantite}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '4px 0', color: 'var(--text-primary)' }}>
-                <span>{l.nom || 'Produit'} × {l.quantite}</span>
-                <span style={{ fontFamily: 'monospace' }}>{(l.prixVente * l.quantite).toLocaleString('fr-FR')} FCFA</span>
+          <div className="pt-print-hide" style={{ textAlign: 'left', margin: '18px 0 0 0', borderTop: '1px dashed var(--border-color)', paddingTop: 14 }}>
+            {result.items.map(i => (
+              <div key={i.id} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '4px 0', color: 'var(--text-primary)' }}>
+                <span>{i.nom} × {i.quantite}</span>
+                <span style={{ fontFamily: 'monospace' }}>{fmt(i.prixVente * i.quantite)} FCFA</span>
               </div>
             ))}
+            {result.fraisTransport > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, padding: '4px 0', color: 'var(--text-secondary)' }}>
+                <span>🚚 Transport ({result.zoneNom})</span>
+                <span style={{ fontFamily: 'monospace' }}>{fmt(result.fraisTransport)} FCFA</span>
+              </div>
+            )}
           </div>
 
-          <div className="pt-print-hide" style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 18, borderTop: '2px solid var(--text-primary)', paddingTop: 12, color: 'var(--text-primary)' }}>
-            <span>TOTAL</span>
-            <span>{total.toLocaleString('fr-FR')} FCFA</span>
+          <div className="pt-print-hide" style={{
+            display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
+            fontWeight: 800, fontSize: 18, borderTop: '2px solid var(--text-primary)', marginTop: 12, paddingTop: 12, color: 'var(--text-primary)',
+          }}>
+            <span>TOTAL HT</span>
+            <span>{fmt(result.total)} FCFA</span>
+          </div>
+          <div className="pt-print-hide" style={{ fontSize: 11, color: 'var(--text-muted)', textAlign: 'right', marginTop: 4 }}>
+            TVA 18% ajoutée à l'encaissement
           </div>
 
           <div className="pt-print-hide" style={{ display: 'flex', gap: 10, marginTop: 24 }}>
-            <button onClick={() => window.print()} style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center' }}>🖨️ Imprimer</button>
-            <button onClick={nouvelleCommande} style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center', background: '#10b981' }}>➕ Nouvelle commande</button>
+            <button
+              onClick={() => window.print()}
+              style={{ flex: 1, padding: '12px', borderRadius: 40, border: 'none', background: '#3b82f6', color: 'white', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
+            >🖨️ Imprimer</button>
+            <button
+              onClick={nouvelleCommande}
+              style={{ flex: 1, padding: '12px', borderRadius: 40, border: 'none', background: '#10b981', color: 'white', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
+            >➕ Nouvelle commande</button>
           </div>
         </div>
       </div>
     );
   }
 
+  // =====================================================
+  //  ÉCRAN 1 : COMPOSITION DE LA COMMANDE
+  // =====================================================
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr', gap: '24px', alignItems: 'start' }}>
-      <div style={{ ...styles.card, marginBottom: 0 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14, marginBottom: 18 }}>
-          <div style={styles.cardTitle}>📦 Produits disponibles</div>
-          <div style={{ position: 'relative', minWidth: 240 }}>
-            <span style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}>🔍</span>
-            <input
-              type="text"
-              placeholder="Rechercher un produit..."
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              style={{ ...styles.input, paddingLeft: 38, borderRadius: 40, height: 38 }}
-            />
+    <div style={{
+      display: 'grid',
+      gridTemplateColumns: 'minmax(0, 1.5fr) minmax(340px, 1fr)',
+      gap: 24,
+      height: 'calc(100vh - 210px)',
+      minHeight: 520,
+      alignItems: 'stretch',
+    }}>
+
+      {/* ================= COLONNE GAUCHE : PRODUITS ================= */}
+      <div style={{ ...S.card, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
+        <div style={{
+          padding: '18px 22px', flexShrink: 0, display: 'flex', justifyContent: 'space-between',
+          alignItems: 'center', gap: 12, flexWrap: 'wrap',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: '#f973161c', color: '#f97316', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>📦</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Produits disponibles</div>
           </div>
+          <input
+            type="text"
+            placeholder="🔍 Rechercher un produit..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            style={{ ...S.input, width: 260, borderRadius: 40 }}
+          />
         </div>
 
-        <div style={styles.productGrid}>
-          {filteredProduits.map(p => {
-            const color = colorFor(p.nom);
-            const qty = quantites[p.id] || 1;
-            return (
-              <div key={p.id} style={{ ...styles.productCard, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: color + '22', color, border: `1.5px solid ${color}44`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>
-                    {initialsFor(p.nom)}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '0 22px 22px 22px' }}>
+          {loadingProduits ? (
+            <div style={{ textAlign: 'center', padding: 50, color: 'var(--text-muted)' }}>Chargement des produits...</div>
+          ) : produitsFiltres.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: 50, color: 'var(--text-muted)' }}>
+              <div style={{ fontSize: 32, marginBottom: 8 }}>📭</div>
+              Aucun produit disponible
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
+              {produitsFiltres.map(p => {
+                const couleur = PALETTE[p.id % PALETTE.length];
+                const dansPanier = panier.find(i => i.id === p.id)?.quantite || 0;
+                const disponible = p.quantiteStock - dansPanier;
+                const qte = getQte(p.id);
+                return (
+                  <div key={p.id} style={{ border: '1px solid var(--border-color)', borderRadius: 16, padding: 14, background: 'var(--bg-card)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                      <div style={{
+                        width: 40, height: 40, borderRadius: 11, background: couleur + '1c', color: couleur,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, flexShrink: 0,
+                      }}>{initiales(p.nom)}</div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nom}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          Stock : {p.quantiteStock}
+                          {dansPanier > 0 && <span style={{ color: '#10b981', fontWeight: 700 }}> · {dansPanier} au panier</span>}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div style={{ fontSize: 17, fontWeight: 800, color: '#3b82f6', marginBottom: 10 }}>{fmt(p.prixVente)} FCFA</div>
+
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 30, overflow: 'hidden' }}>
+                        <button onClick={() => setQte(p.id, qte - 1, p.quantiteStock)} style={S.stepBtn}>-</button>
+                        <input
+                          type="number"
+                          min="1"
+                          value={qte}
+                          onFocus={e => e.target.select()}
+                          onChange={e => setQte(p.id, e.target.value, p.quantiteStock)}
+                          style={{
+                            width: 38, textAlign: 'center', border: 'none', outline: 'none', fontSize: 13, fontWeight: 700,
+                            background: 'var(--bg-input)', color: 'var(--text-primary)', height: 28, MozAppearance: 'textfield',
+                          }}
+                        />
+                        <button onClick={() => setQte(p.id, qte + 1, p.quantiteStock)} style={S.stepBtn}>+</button>
+                      </div>
+                      <button
+                        onClick={() => ajouterAuPanier(p)}
+                        disabled={disponible <= 0}
+                        style={{
+                          flex: 1, padding: '8px 10px', borderRadius: 30, border: 'none', background: '#10b981', color: 'white',
+                          fontWeight: 700, fontSize: 13, cursor: disponible <= 0 ? 'not-allowed' : 'pointer', opacity: disponible <= 0 ? 0.5 : 1,
+                        }}
+                      >➕ Ajouter</button>
+                    </div>
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ ...styles.productName, marginBottom: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nom}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 600 }}>Stock: {p.quantiteStock}</div>
-                  </div>
-                </div>
-                <div style={styles.productPrice}>{p.prixVente.toLocaleString('fr-FR')} FCFA</div>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 30, overflow: 'hidden' }}>
-                    <button onClick={() => setQty(p.id, qty - 1, p.quantiteStock)} style={{ width: 30, height: 30, border: 'none', background: 'var(--bg-btn-secondary)', color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer' }}>-</button>
-                    <span style={{ width: 32, textAlign: 'center', fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{qty}</span>
-                    <button onClick={() => setQty(p.id, qty + 1, p.quantiteStock)} style={{ width: 30, height: 30, border: 'none', background: 'var(--bg-btn-secondary)', color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer' }}>+</button>
-                  </div>
-                  <button style={{ ...styles.btnSuccess, flex: 1 }} onClick={() => ajouterAuPanier(p)}>➕ Ajouter</button>
-                </div>
-              </div>
-            );
-          })}
-          {filteredProduits.length === 0 && (
-            <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: '50px 20px', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: 36, marginBottom: 10 }}>🔍</div>
-              Aucun produit ne correspond à votre recherche
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
-      <div style={{ position: 'sticky', top: 20 }}>
-        <div style={{ ...styles.card, marginBottom: 0 }}>
-          <div style={styles.cardTitle}>📝 Commande en cours</div>
+      {/* ================= COLONNE DROITE : COMMANDE ================= */}
+      <div style={{ ...S.card, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>
 
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Nom du client (optionnel)</label>
-            <input type="text" style={styles.input} value={clientNom} onChange={e => setClientNom(e.target.value)} placeholder="Ex: M. Diallo" />
+        {/* En-tête fixe */}
+        <div style={{
+          padding: '18px 22px', flexShrink: 0, borderBottom: '1px solid var(--border-color)',
+          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 36, height: 36, borderRadius: 10, background: '#6366f11c', color: '#6366f1', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16 }}>📝</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Commande en cours</div>
           </div>
+          <span style={{
+            fontSize: 12, fontWeight: 700, padding: '4px 12px', borderRadius: 20,
+            background: nbArticles ? '#10b9811c' : 'var(--bg-table-row-hover)',
+            color: nbArticles ? '#10b981' : 'var(--text-muted)',
+          }}>
+            {nbArticles} article{nbArticles > 1 ? 's' : ''}
+          </span>
+        </div>
 
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Zone de livraison</label>
-            <select style={styles.input} value={zoneId} onChange={e => setZoneId(e.target.value)}>
-              <option value="">-- Aucune (retrait en magasin) --</option>
-              {zones.map(z => <option key={z.id} value={z.id}>{z.nom} — {z.prixTransport.toLocaleString('fr-FR')} FCFA</option>)}
-            </select>
-          </div>
-
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Adresse du client</label>
-            <input type="text" style={styles.input} value={adresseClient} onChange={e => setAdresseClient(e.target.value)} placeholder="Adresse du client (rue, ville)" />
-          </div>
-
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Contact</label>
-            <input type="text" style={styles.input} value={contactClient} onChange={e => setContactClient(e.target.value)} placeholder="Téléphone ou email" />
-          </div>
-
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Interlocuteur</label>
-            <input type="text" style={styles.input} value={interlocuteur} onChange={e => setInterlocuteur(e.target.value)} placeholder="Nom de l'interlocuteur" />
-          </div>
-
-          <div style={styles.formGroup}>
-            <label style={styles.label}>Transporteur</label>
-            <input type="text" style={styles.input} value={transporteur} onChange={e => setTransporteur(e.target.value)} placeholder="Nom du transporteur (optionnel)" />
-          </div>
+        {/* Zone qui défile */}
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 22px' }}>
 
           {panier.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
-              <div style={{ fontSize: 36, marginBottom: 10 }}>🛒</div>
-              Aucun produit sélectionné
+            <div style={{ textAlign: 'center', padding: '28px 16px', color: 'var(--text-muted)', background: 'var(--bg-table-row-hover)', borderRadius: 16, marginBottom: 18 }}>
+              <div style={{ fontSize: 30, marginBottom: 6 }}>🛒</div>
+              <div style={{ fontSize: 13 }}>Ajoutez des produits depuis la liste</div>
             </div>
           ) : (
-            <div style={{ maxHeight: '40vh', overflowY: 'auto', marginBottom: 16 }}>
-              {panier.map((item, idx) => (
-                <div key={item.id} style={{ padding: '10px 0', borderBottom: idx < panier.length - 1 ? '1px dashed var(--border-color)' : 'none' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-                    <div style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 13 }}>{item.nom}</div>
-                    <div style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-primary)', fontSize: 13 }}>{(item.prixVente * item.quantite).toLocaleString('fr-FR')}</div>
+            <div style={{ marginBottom: 18 }}>
+              {panier.map(item => (
+                <div key={item.id} style={{
+                  display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px',
+                  border: '1px solid var(--border-color)', borderRadius: 14, marginBottom: 8,
+                }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.nom}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{fmt(item.prixVente)} FCFA</div>
                   </div>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 30, overflow: 'hidden' }}>
-                      <button onClick={() => modifierQuantite(item.id, item.quantite - 1, item.quantiteStock)} style={{ width: 24, height: 24, border: 'none', background: 'var(--bg-btn-secondary)', color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>-</button>
-                      <span style={{ width: 24, textAlign: 'center', fontSize: 11, fontWeight: 600, color: 'var(--text-primary)' }}>{item.quantite}</span>
-                      <button onClick={() => modifierQuantite(item.id, item.quantite + 1, item.quantiteStock)} style={{ width: 24, height: 24, border: 'none', background: 'var(--bg-btn-secondary)', color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer', fontSize: 12 }}>+</button>
-                    </div>
-                    <button onClick={() => retirerDuPanier(item.id)} style={{ background: '#ef44441c', color: '#ef4444', border: 'none', borderRadius: 30, padding: '4px 10px', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>🗑️</button>
+                  <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: 30, overflow: 'hidden' }}>
+                    <button onClick={() => modifierQuantite(item.id, item.quantite - 1)} style={S.stepBtn}>-</button>
+                    <span style={{ width: 30, textAlign: 'center', fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>{item.quantite}</span>
+                    <button onClick={() => modifierQuantite(item.id, item.quantite + 1)} style={S.stepBtn}>+</button>
                   </div>
+                  <div style={{ minWidth: 84, textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>
+                    {fmt(item.prixVente * item.quantite)}
+                  </div>
+                  <button
+                    onClick={() => retirerDuPanier(item.id)}
+                    style={{ background: '#ef44441c', color: '#ef4444', border: 'none', borderRadius: '50%', width: 26, height: 26, cursor: 'pointer', fontSize: 11 }}
+                  >✕</button>
                 </div>
               ))}
             </div>
           )}
 
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}><span>Sous-total produits HT</span><span>{totalProduitsHT.toLocaleString('fr-FR')} FCFA</span></div>
-            {fraisTransportSelectionne > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', padding: '4px 0' }}>
-                <span>Transport ({zoneSelectionnee?.nom})</span>
-                <span>{fraisTransportSelectionne.toLocaleString('fr-FR')} FCFA</span>
+          {/* Client + livraison */}
+          <div style={{ background: 'var(--bg-table-row-hover)', borderRadius: 16, padding: 14 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '.4px', marginBottom: 10 }}>
+              👤 Client et livraison
+            </div>
+
+            <input
+              type="text"
+              style={{ ...S.input, marginBottom: 8 }}
+              placeholder="Nom du client (optionnel)"
+              value={clientNom}
+              onChange={e => setClientNom(e.target.value)}
+            />
+
+            <select style={S.input} value={zoneId} onChange={e => setZoneId(e.target.value)}>
+              <option value="">🏬 Retrait en magasin</option>
+              {zones.map(z => (
+                <option key={z.id} value={z.id}>🚚 {z.nom} — {fmt(z.prixTransport)} FCFA</option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowDetails(!showDetails)}
+              style={{ background: 'none', border: 'none', color: '#6366f1', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: '10px 0 0 0' }}
+            >
+              {showDetails ? '▲ Masquer les détails du bon de livraison' : '▼ Détails du bon de livraison (adresse, contact…)'}
+            </button>
+
+            {showDetails && (
+              <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+                <input type="text" style={{ ...S.input, fontSize: 13 }} placeholder="Adresse du client (rue, ville)" value={clientAdresse} onChange={e => setClientAdresse(e.target.value)} />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <input type="text" style={{ ...S.input, fontSize: 13 }} placeholder="Téléphone / email" value={clientContact} onChange={e => setClientContact(e.target.value)} />
+                  <input type="text" style={{ ...S.input, fontSize: 13 }} placeholder="Interlocuteur" value={interlocuteur} onChange={e => setInterlocuteur(e.target.value)} />
+                </div>
+                <input type="text" style={{ ...S.input, fontSize: 13 }} placeholder="Transporteur (optionnel)" value={transporteur} onChange={e => setTransporteur(e.target.value)} />
               </div>
             )}
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 0' }}><span>TVA (18%)</span><span>{tva.toLocaleString('fr-FR')} FCFA</span></div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 14 }}>
-            <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 600 }}>Total TTC</span>
-            <span style={{ fontSize: 26, fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'monospace' }}>{total.toLocaleString()} <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>FCFA</span></span>
+        </div>
+
+        {/* Pied fixe : total + boutons, toujours visible */}
+        <div style={{
+          flexShrink: 0, padding: '14px 22px 18px 22px',
+          borderTop: '1px solid var(--border-color)', background: 'var(--bg-card)',
+          boxShadow: '0 -8px 18px -10px rgba(0,0,0,0.12)',
+        }}>
+          {fraisTransport > 0 && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', padding: '1px 0' }}>
+                <span>Produits</span><span>{fmt(totalProduits)} FCFA</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)', padding: '1px 0' }}>
+                <span>🚚 Transport ({zoneSelectionnee?.nom})</span><span>{fmt(fraisTransport)} FCFA</span>
+              </div>
+            </>
+          )}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', margin: '6px 0 12px 0' }}>
+            <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>Total HT</span>
+            <span style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'monospace' }}>
+              {fmt(total)} <span style={{ fontSize: 13 }}>FCFA</span>
+            </span>
           </div>
 
-          <button
-            style={{ ...styles.btnPrimary, width: '100%', justifyContent: 'center', padding: '13px', fontSize: 14, opacity: (!panier.length || submitting) ? 0.6 : 1, cursor: (!panier.length || submitting) ? 'not-allowed' : 'pointer' }}
-            onClick={creerCommande}
-            disabled={!panier.length || submitting}
-          >
-            {submitting ? 'Création...' : '✅ Créer la commande'}
-          </button>
-          <button
-            onClick={genererFactureProForma}
-            style={{ ...styles.btnPrimary, width: '100%', justifyContent: 'center', padding: '12px', fontSize: 13.5, background: '#6366f1', marginTop: 10 }}
-          >🧾 Générer une facture pro forma</button>
+          <div style={{ display: 'flex', gap: 10 }}>
+            <button
+              onClick={genererFactureProForma}
+              disabled={!panier.length}
+              style={{
+                flex: 1, padding: '12px', borderRadius: 40, border: '1.5px solid #6366f1', background: 'transparent',
+                color: '#6366f1', fontWeight: 700, fontSize: 13,
+                cursor: panier.length ? 'pointer' : 'not-allowed', opacity: panier.length ? 1 : 0.5,
+              }}
+            >🧾 Pro forma</button>
+            <button
+              onClick={creerCommande}
+              disabled={!panier.length || submitting}
+              style={{
+                flex: 1.4, padding: '12px', borderRadius: 40, border: 'none', background: '#10b981',
+                color: 'white', fontWeight: 700, fontSize: 14,
+                cursor: (!panier.length || submitting) ? 'not-allowed' : 'pointer',
+                opacity: (!panier.length || submitting) ? 0.5 : 1,
+              }}
+            >{submitting ? 'Création...' : '✅ Créer la commande'}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -3206,11 +3428,23 @@ function CaissierPanel({ user }) {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paying, setPaying] = useState(false);
   const [result, setResult] = useState(null);
+  const [printMode, setPrintMode] = useState(null); // 'recu' | 'br' | null
   const [printerName, setPrinterName] = useState(localStorage.getItem('printerName') || '');
   const [showPrinterPicker, setShowPrinterPicker] = useState(false);
   const [printers, setPrinters] = useState([]);
 
   const MODE_LABELS = { ESPECES: 'Espèces', WAVE: 'Wave', ORANGE_MONEY: 'Orange Money', CARTE: 'Carte bancaire' };
+
+  const imprimer = (mode) => {
+    setPrintMode(mode);
+    setTimeout(() => window.print(), 200);
+  };
+
+  useEffect(() => {
+    const reset = () => setPrintMode(null);
+    window.addEventListener('afterprint', reset);
+    return () => window.removeEventListener('afterprint', reset);
+  }, []);
 
   const rechercherCommande = async (e) => {
     e?.preventDefault();
@@ -3313,116 +3547,137 @@ function CaissierPanel({ user }) {
 
   // ===== ÉCRAN RÉSULTAT (payé, prêt à imprimer) =====
   if (result) {
+    const br = result.bonRetrait || (result.bonsRetrait && result.bonsRetrait[0]) || null;
+
     return (
       <div>
-        <style>{`
-          @media print {
-            body * { visibility: hidden; }
-            .pt-print-zone, .pt-print-zone * { visibility: visible; }
-            .pt-print-zone { position: static !important; left: 0 !important; top: 0 !important; width: 100% !important; }
-            .pt-doc { page-break-after: always; }
-            .pt-doc:last-child { page-break-after: auto; }
-          }
-        `}</style>
-
+        {/* ===== ÉCRAN ===== */}
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          <div style={{ ...styles.card, maxWidth: 420, width: '100%', textAlign: 'center' }}>
+          <div style={{ ...styles.card, maxWidth: 460, width: '100%', textAlign: 'center' }}>
             <div style={{ fontSize: 40, marginBottom: 10 }}>✅</div>
             <div style={{ fontSize: 17, fontWeight: 700, color: '#10b981', marginBottom: 6 }}>Paiement encaissé</div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 18 }}>Facture {result.numeroFacture}</div>
-            <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'monospace', marginBottom: 18 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 14 }}>Facture {result.numeroFacture}</div>
+            <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-primary)', fontFamily: 'monospace', marginBottom: 14 }}>
               {Math.round(result.total).toLocaleString('fr-FR')} FCFA
             </div>
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button onClick={() => window.print()} style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center' }}>🖨️ Imprimer (reçu + 2 BR)</button>
-              <button onClick={imprimerThermique} style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center', background: '#6366f1' }}>🖨️ Ticket thermique</button>
-              <button onClick={nouvelleRecherche} style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center', background: '#3b82f6' }}>🔎 Nouvelle recherche</button>
+
+            {br ? (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 16 }}>
+                Bon de retrait : <strong style={{ fontFamily: 'monospace', color: 'var(--text-primary)' }}>{br.code}</strong>
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: '#ef4444', background: '#ef44441c', borderRadius: 12, padding: '8px 12px', marginBottom: 16 }}>
+                ⚠️ Le bon de retrait n'a pas été reçu du serveur. Redémarrez le backend puis refaites un test.
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
+              <button onClick={() => imprimer('recu')} style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center' }}>🧾 Imprimer le reçu</button>
+              <button
+                onClick={() => imprimer('br')}
+                disabled={!br}
+                style={{ ...styles.btnPrimary, flex: 1, justifyContent: 'center', background: '#6366f1', opacity: br ? 1 : 0.5 }}
+              >📄 Imprimer le bon de retrait</button>
             </div>
+            <button onClick={nouvelleRecherche} style={{ ...styles.btnPrimary, width: '100%', justifyContent: 'center', background: '#3b82f6' }}>🔎 Nouvelle recherche</button>
           </div>
         </div>
 
-        {/* Zone imprimable — invisible à l'écran, révélée uniquement à l'impression */}
-        <div className="pt-print-zone" style={{ position: 'absolute', left: -9999, top: 0 }}>
-          {/* PAGE 1 : REÇU */}
-          <div className="pt-doc" style={{ maxWidth: 340, margin: '20px auto', padding: 24, fontFamily: "'Courier New', monospace" }}>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
-              <img src={logo} alt="Powertech" style={{ width: 150 }} />
-            </div>
-            <div style={{ textAlign: 'center', fontSize: 11, color: '#475569', lineHeight: 1.8, marginBottom: 14 }}>
-              <strong>Facture</strong> {result.numeroFacture}<br />
-              {new Date().toLocaleString('fr-FR')}<br />
-              <strong>Caissier</strong> : {user?.nom}
-              {result.commande.clientNom && <><br /><strong>Client</strong> : {result.commande.clientNom}</>}
-            </div>
-            <div style={{ borderTop: '1px dashed #cbd5e1', margin: '10px 0' }} />
-            {result.details.map((d, i) => (
-              <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, margin: '4px 0' }}>
-                <span>{d.produit} × {d.quantite}</span>
-                <span>{d.sousTotal.toLocaleString('fr-FR')} FCFA</span>
-              </div>
-            ))}
-            <div style={{ borderTop: '1px dashed #cbd5e1', margin: '10px 0' }} />
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', color: '#64748b' }}><span>Sous-total HT</span><span>{result.totalHT?.toLocaleString('fr-FR')} FCFA</span></div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', color: '#64748b' }}><span>TVA (18%)</span><span>{result.tva?.toLocaleString('fr-FR')} FCFA</span></div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 17, borderTop: '2px solid #1e1b4b', paddingTop: 8, marginTop: 6 }}>
-              <span>TOTAL TTC</span><span>{result.total.toLocaleString('fr-FR')} FCFA</span>
-            </div>
-            <div style={{ marginTop: 14, fontSize: 11, color: '#94a3b8' }}>
-              <strong>Paiement</strong>
-              {result.paiements.map((p, i) => (
-                <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>{MODE_LABELS[p.mode] || p.mode}</span><span>{p.montant.toLocaleString('fr-FR')} FCFA</span>
+        {/* ===== ZONE D'IMPRESSION (portail hors de l'application) ===== */}
+        {printMode && createPortal(
+          <div id="pt-print-root">
+            <style>{`
+              #pt-print-root { display: none; }
+              @media print {
+                #root { display: none !important; }
+                #pt-print-root { display: block !important; }
+                body { background: #fff !important; margin: 0; }
+              }
+            `}</style>
+
+            {printMode === 'recu' && (
+              <div style={{ maxWidth: 340, margin: '0 auto', padding: 24, fontFamily: "'Courier New', monospace", color: '#000', background: '#fff' }}>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+                  <img src={logo} alt="Powertech" style={{ width: 150 }} />
                 </div>
-              ))}
-            </div>
-            <div style={{ textAlign: 'center', fontSize: 10, color: '#94a3b8', marginTop: 16 }}>Merci de votre visite ! Dakar, Sénégal</div>
-          </div>
-
-          {/* PAGES 2 & 3 : LES 2 BONS DE RETRAIT */}
-          {result.bonsRetrait?.map((br, idx) => (
-            <div key={br.id} className="pt-doc" style={{ maxWidth: 380, margin: '20px auto', padding: 24, border: '2px dashed #1e1b4b' }}>
-              <div style={{ textAlign: 'center', fontSize: 15, fontWeight: 800, color: '#1e1b4b', marginBottom: 4 }}>
-                BON DE RETRAIT {idx + 1}/2
-              </div>
-              <div style={{ textAlign: 'center', fontSize: 11, color: '#64748b', marginBottom: 14 }}>
-                Commande {result.commande.code} — Facture {result.numeroFacture}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
-                <QRCodeSVG value={br.code} size={130} />
-              </div>
-              <div style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: 22, fontWeight: 800, letterSpacing: 3, marginBottom: 14 }}>
-                {br.code}
-              </div>
-              {result.commande.clientNom && (
-                <div style={{ textAlign: 'center', fontSize: 12, marginBottom: 10 }}>Client : <strong>{result.commande.clientNom}</strong></div>
-              )}
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-                <thead>
-                  <tr>
-                    <th style={{ textAlign: 'left', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Produit</th>
-                    <th style={{ textAlign: 'center', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Qté</th>
-                    <th style={{ textAlign: 'left', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Marque</th>
-                    <th style={{ textAlign: 'left', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Emplacement</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.lignes.map(l => (
-                    <tr key={l.id}>
-                      <td style={{ padding: '4px 2px', borderBottom: '1px dashed #eee' }}>{l.produit.nom}</td>
-                      <td style={{ padding: '4px 2px', textAlign: 'center', borderBottom: '1px dashed #eee' }}>{l.quantite}</td>
-                      <td style={{ padding: '4px 2px', borderBottom: '1px dashed #eee' }}>{l.produit.marque || '-'}</td>
-                      <td style={{ padding: '4px 2px', borderBottom: '1px dashed #eee' }}>{l.produit.emplacement || '-'}</td>
-                    </tr>
+                <div style={{ textAlign: 'center', fontSize: 11, color: '#475569', lineHeight: 1.8, marginBottom: 14 }}>
+                  <strong>Facture</strong> {result.numeroFacture}<br />
+                  {new Date().toLocaleString('fr-FR')}<br />
+                  <strong>Caissier</strong> : {user?.nom}
+                  {result.commande?.clientNom && <><br /><strong>Client</strong> : {result.commande.clientNom}</>}
+                </div>
+                <div style={{ borderTop: '1px dashed #cbd5e1', margin: '10px 0' }} />
+                {(result.details || []).map((d, i) => (
+                  <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, margin: '4px 0' }}>
+                    <span>{d.produit} × {d.quantite}</span>
+                    <span>{Math.round(d.sousTotal).toLocaleString('fr-FR')} FCFA</span>
+                  </div>
+                ))}
+                <div style={{ borderTop: '1px dashed #cbd5e1', margin: '10px 0' }} />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', color: '#64748b' }}>
+                  <span>Sous-total HT</span><span>{Math.round(result.totalHT || 0).toLocaleString('fr-FR')} FCFA</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', color: '#64748b' }}>
+                  <span>TVA (18%)</span><span>{Math.round(result.tva || 0).toLocaleString('fr-FR')} FCFA</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 17, borderTop: '2px solid #1e1b4b', paddingTop: 8, marginTop: 6 }}>
+                  <span>TOTAL TTC</span><span>{Math.round(result.total).toLocaleString('fr-FR')} FCFA</span>
+                </div>
+                <div style={{ marginTop: 14, fontSize: 11, color: '#94a3b8' }}>
+                  <strong>Paiement</strong>
+                  {(result.paiements || []).map((p, i) => (
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{MODE_LABELS[p.mode] || p.mode}</span><span>{Math.round(p.montant).toLocaleString('fr-FR')} FCFA</span>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-              <div style={{ marginTop: 20, borderTop: '1px solid #ccc', paddingTop: 10, fontSize: 10, color: '#94a3b8', textAlign: 'center' }}>
-                Cachet stockeur :
-                <div style={{ height: 50, border: '1px dashed #ccc', borderRadius: 8, marginTop: 6 }} />
+                </div>
+                <div style={{ textAlign: 'center', fontSize: 10, color: '#94a3b8', marginTop: 16 }}>Merci de votre visite ! Dakar, Sénégal</div>
               </div>
-            </div>
-          ))}
-        </div>
+            )}
+
+            {printMode === 'br' && br && (
+              <div style={{ maxWidth: 400, margin: '0 auto', padding: 24, border: '2px dashed #1e1b4b', color: '#000', background: '#fff' }}>
+                <div style={{ textAlign: 'center', fontSize: 16, fontWeight: 800, color: '#1e1b4b', marginBottom: 4 }}>BON DE RETRAIT</div>
+                <div style={{ textAlign: 'center', fontSize: 11, color: '#64748b', marginBottom: 14 }}>
+                  Commande {result.commande?.code} — Facture {result.numeroFacture}
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+                  <QRCodeSVG value={br.code} size={150} />
+                </div>
+                <div style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: 26, fontWeight: 800, letterSpacing: 4, marginBottom: 14 }}>
+                  {br.code}
+                </div>
+                {result.commande?.clientNom && (
+                  <div style={{ textAlign: 'center', fontSize: 12, marginBottom: 10 }}>Client : <strong>{result.commande.clientNom}</strong></div>
+                )}
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ textAlign: 'left', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Produit</th>
+                      <th style={{ textAlign: 'center', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Qté</th>
+                      <th style={{ textAlign: 'left', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Marque</th>
+                      <th style={{ textAlign: 'left', borderBottom: '1px solid #ccc', padding: '4px 2px' }}>Emplacement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(result.lignes || []).map(l => (
+                      <tr key={l.id}>
+                        <td style={{ padding: '4px 2px', borderBottom: '1px dashed #eee' }}>{l.produit?.nom}</td>
+                        <td style={{ padding: '4px 2px', textAlign: 'center', borderBottom: '1px dashed #eee' }}>{l.quantite}</td>
+                        <td style={{ padding: '4px 2px', borderBottom: '1px dashed #eee' }}>{l.produit?.marque || '-'}</td>
+                        <td style={{ padding: '4px 2px', borderBottom: '1px dashed #eee' }}>{l.produit?.emplacement || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div style={{ marginTop: 18, fontSize: 10, color: '#64748b', textAlign: 'center' }}>
+                  À présenter au stockeur pour le retrait de vos produits.
+                </div>
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
       </div>
     );
   }
@@ -3573,189 +3828,216 @@ function StockeurPanel({ user }) {
   };
 
   const genererBonLivraisonPDF = async () => {
-    try {
-      const footer = await imageToDataUrl(factureFooter);
-      const logoImg = await imageToDataUrl(logo);
+  try {
+    const [footer, logoImg] = await Promise.all([
+      imageToDataUrl(factureFooter),
+      imageToDataUrl(logo),
+    ]);
 
-      const doc = new jsPDF();
-      const pageWidth = doc.internal.pageSize.getWidth();
-      const footerH = (footer.height / footer.width) * pageWidth;
+    const doc = new jsPDF();
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const M = 14;
+    const footerH = (footer.height / footer.width) * pageWidth;
+    const bottomLimit = pageHeight - footerH - 4; // rien ne doit dépasser cette ligne
 
-      // ===== EN-TÊTE =====
-      const logoW = 45;
-      const logoH = (logoImg.height / logoImg.width) * logoW;
-      doc.addImage(logoImg.dataUrl, 'PNG', 14, 12, logoW, logoH);
+    const commande = bonRetrait?.commandeClient || {};
+    const clientNom = commande.clientNom || '';
+    const numeroBL = bonLivraison?.numero || '';
+    const dateJour = new Date().toLocaleDateString('fr-FR');
 
+    // ---------- helper : champ "Label : ______" ----------
+    const field = (label, value, x, y, lineEnd) => {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(20);
-      doc.setTextColor(30, 27, 75);
-      doc.text('BON DE LIVRAISON', pageWidth - 14, 28, { align: 'right' });
+      doc.setFontSize(9);
+      doc.setTextColor(30, 41, 59);
+      doc.text(label, x, y);
+      const startLine = x + doc.getTextWidth(label) + 2;
+      doc.setDrawColor(180, 190, 200);
+      doc.setLineWidth(0.2);
+      doc.line(startLine, y + 1, lineEnd, y + 1);
+      if (value) {
+        doc.setFont('helvetica', 'normal');
+        doc.text(String(value), startLine + 1, y - 0.5);
+      }
+    };
 
-      doc.setDrawColor(249, 115, 22);
-      doc.setLineWidth(1.2);
-      doc.line(14, 42, pageWidth - 14, 42);
+    // ---------- EN-TÊTE (compact) ----------
+    const logoW = 40;
+    const logoH = (logoImg.height / logoImg.width) * logoW;
+    doc.addImage(logoImg.dataUrl, 'PNG', M, 9, logoW, logoH);
 
-      let y = 52;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(19);
+    doc.setTextColor(30, 27, 75);
+    doc.text('BON DE LIVRAISON', pageWidth - M, 24, { align: 'right' });
 
-      // ===== STATUT =====
-      doc.setFillColor(241, 245, 249);
-      doc.rect(14, y, pageWidth - 28, 10, 'F');
+    const headerLineY = Math.max(34, 9 + logoH + 3);
+    doc.setDrawColor(249, 115, 22);
+    doc.setLineWidth(1);
+    doc.line(M, headerLineY, pageWidth - M, headerLineY);
+
+    let y = headerLineY + 7;
+
+    // ---------- STATUT ----------
+    doc.setFillColor(241, 245, 249);
+    doc.rect(M, y, pageWidth - 2 * M, 8, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Statut de la livraison :', M + 4, y + 5.5);
+    doc.setTextColor(16, 185, 129);
+    doc.text('LIVRÉE', M + 50, y + 5.5);
+    y += 17;
+
+    // ---------- INFOS CLIENT (gauche) / INFOS BL (droite) ----------
+    const L = M, R = 108, LEND = 100, REND = pageWidth - M;
+    const STEP = 7.5;
+
+    field('Nom du client :', clientNom, L, y, LEND);
+    field('N° BL :', numeroBL, R, y, REND);
+    y += STEP;
+    field('Adresse du client :', commande.clientAdresse, L, y, LEND);
+    field('Date livraison :', dateJour, R, y, REND);
+    y += STEP;
+    field('Contact :', commande.clientContact, L, y, LEND);
+    field('N° Commande :', commande.code, R, y, REND);
+    y += STEP;
+    field('Votre référence :', '', L, y, LEND);
+    field('Chantier / Site :', commande.zoneLivraisonNom, R, y, REND);
+    y += STEP;
+    field('Interlocuteur :', commande.interlocuteur, L, y, LEND);
+    field('Transporteur :', commande.transporteur, R, y, REND);
+    y += 9;
+
+    // ---------- TABLEAU PRODUITS (compact) ----------
+    autoTable(doc, {
+      head: [['N°', 'Désignation', 'Référence', 'Qté commandée', 'Unité', 'Qté livrée', 'Qté reçue']],
+      body: lignesResultat.map((l, i) => [
+        (i + 1).toString(),
+        l.produit?.nom || '',
+        l.produit?.reference || '',
+        l.quantite.toString(),
+        'U',
+        l.quantite.toString(),
+        '',
+      ]),
+      startY: y,
+      margin: { top: 26, left: M, right: M, bottom: footerH + 8 },
+      styles: {
+        font: 'helvetica', fontSize: 8.5, cellPadding: 2.5,
+        lineColor: [200, 200, 200], lineWidth: 0.2, valign: 'middle', minCellHeight: 7,
+      },
+      headStyles: { fillColor: [30, 27, 75], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8, cellPadding: 2.5 },
+      columnStyles: {
+        0: { cellWidth: 10, halign: 'center' },
+        2: { cellWidth: 32 },
+        3: { cellWidth: 22, halign: 'center' },
+        4: { cellWidth: 14, halign: 'center' },
+        5: { cellWidth: 20, halign: 'center' },
+        6: { cellWidth: 20, halign: 'center' },
+      },
+      // Si le tableau déborde sur une page suivante, petit rappel en haut
+      didDrawPage: (data) => {
+        if (data.pageNumber > 1) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(10);
+          doc.setTextColor(30, 27, 75);
+          doc.text(`BON DE LIVRAISON ${numeroBL} (suite)`, M, 16);
+          doc.setDrawColor(249, 115, 22);
+          doc.setLineWidth(0.8);
+          doc.line(M, 19, pageWidth - M, 19);
+        }
+      },
+    });
+
+    y = doc.lastAutoTable.finalY + 8;
+
+    // ---------- BLOC DU BAS ----------
+    // Hauteur réelle du bloc : titre + observations + signatures + NB
+    const OBS_H = 16;
+    const SIG_H = 20;
+    const blockH = 3 + OBS_H + 7 + 7 + 6 + 6 + 4 + SIG_H + 7 + 8; // ≈ 84 mm
+
+    // Nouvelle page UNIQUEMENT si le bloc ne tient pas sur la page courante
+    if (y + blockH > bottomLimit) {
+      doc.addPage();
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
-      doc.setTextColor(30, 41, 59);
-      doc.text('Statut de la livraison :', 18, y + 7);
-      doc.setTextColor(16, 185, 129);
-      doc.text('LIVRÉE', 90, y + 7);
-      y += 20;
-
-      // ===== INFOS CLIENT (gauche) / INFOS BL (droite) =====
-      const leftX = 14, rightLabelX = 118, rightValueX = 160;
-      const drawField = (x, labelY, label, value, lineWidth) => {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9.5);
-        doc.setTextColor(30, 41, 59);
-        doc.text(label, x, labelY);
-        doc.setDrawColor(180, 190, 200);
-        const labelW = doc.getTextWidth(label) + 4;
-        doc.line(x + labelW, labelY, x + labelW + lineWidth, labelY);
-        if (value) {
-          doc.setFont('helvetica', 'normal');
-          doc.text(String(value), x + labelW + 2, labelY - 1);
-        }
-      };
-
-      const clientNom = bonRetrait?.commandeClient?.clientNom || '';
-      const zoneNom = bonRetrait?.commandeClient?.zoneLivraisonNom || '';
-
-      drawField(leftX, y, 'Nom du client :', clientNom, 55);
-      drawField(rightLabelX - 104, y, '', '', 0); // no-op placeholder to keep alignment consistent
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(30, 41, 59);
-      doc.text('N° BL :', rightLabelX, y);
-      doc.line(rightLabelX + 18, y, pageWidth - 14, y);
-      doc.setFont('helvetica', 'normal');
-      doc.text(bonLivraison?.numero || '', rightLabelX + 20, y - 1);
-
-      y += 10;
-      drawField(leftX, y, 'Adresse du client :', '', 55);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(30, 41, 59);
-      doc.text('Date livraison :', rightLabelX, y);
-      doc.line(rightLabelX + 28, y, pageWidth - 14, y);
-      doc.setFont('helvetica', 'normal');
-      doc.text(new Date().toLocaleDateString('fr-FR'), rightLabelX + 30, y - 1);
-
-      y += 10;
-      drawField(leftX, y, 'Contact :', '', 55);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(30, 41, 59);
-      doc.text('N° Commande :', rightLabelX, y);
-      doc.line(rightLabelX + 27, y, pageWidth - 14, y);
-      doc.setFont('helvetica', 'normal');
-      doc.text(bonRetrait?.commandeClient?.code || '', rightLabelX + 29, y - 1);
-
-      y += 10;
-      drawField(leftX, y, 'Votre référence :', '', 55);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(30, 41, 59);
-      doc.text('Chantier / Site :', rightLabelX, y);
-      doc.line(rightLabelX + 28, y, pageWidth - 14, y);
-      doc.setFont('helvetica', 'normal');
-      doc.text(zoneNom, rightLabelX + 30, y - 1);
-
-      y += 10;
-      drawField(leftX, y, 'Interlocuteur :', '', 55);
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(30, 41, 59);
-      doc.text('Transporteur :', rightLabelX, y);
-      doc.line(rightLabelX + 25, y, pageWidth - 14, y);
-
-      y += 16;
-
-      // ===== TABLEAU PRODUITS =====
-      autoTable(doc, {
-        head: [['N°', 'Désignation', 'Référence', 'Qté commandée', 'Unité', 'Qté livrée', 'Qté reçue']],
-        body: lignesResultat.map((l, i) => [
-          (i + 1).toString(),
-          l.produit?.nom || '',
-          l.produit?.reference || '',
-          l.quantite.toString(),
-          'U',
-          l.quantite.toString(),
-          '',
-        ]),
-        startY: y,
-        margin: { left: 14, right: 14 },
-        styles: { font: 'helvetica', fontSize: 9, cellPadding: 6, lineColor: [200, 200, 200], lineWidth: 0.2, valign: 'middle' },
-        headStyles: { fillColor: [30, 27, 75], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 8.5 },
-        columnStyles: {
-          0: { cellWidth: 12, halign: 'center' },
-          3: { cellWidth: 24, halign: 'center' },
-          4: { cellWidth: 18, halign: 'center' },
-          5: { cellWidth: 22, halign: 'center' },
-          6: { cellWidth: 22, halign: 'center' },
-        },
-      });
-
-      y = doc.lastAutoTable.finalY + 12;
-
-      // ===== OBSERVATIONS =====
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.setTextColor(30, 41, 59);
-      doc.text('Observations / Remarques', 14, y);
-      y += 4;
-      doc.setDrawColor(200, 200, 200);
-      doc.rect(14, y, pageWidth - 28, 22);
-      y += 34;
-
-      // ===== SIGNATURES =====
-      const colW = (pageWidth - 28 - 8) / 2;
-      doc.setFillColor(30, 27, 75);
-      doc.rect(14, y, colW, 8, 'F');
-      doc.setTextColor(255, 255, 255);
-      doc.setFontSize(9);
-      doc.text('LIVRÉ PAR (POWERTECH)', 18, y + 5.5);
-
-      doc.setFillColor(249, 115, 22);
-      doc.rect(14 + colW + 8, y, colW, 8, 'F');
-      doc.text('REÇU PAR (CLIENT)', 14 + colW + 8 + 4, y + 5.5);
-
-      y += 14;
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(30, 41, 59);
-      doc.text(`Nom : ${bonLivraison?.stockeurNom || ''}`, 14, y);
-      doc.text(`Nom : ${clientNom}`, 14 + colW + 8, y);
-      y += 7;
-      doc.text(`Date : ${new Date().toLocaleDateString('fr-FR')}`, 14, y);
-      doc.text('Date :', 14 + colW + 8, y);
-
-      y += 6;
-      doc.setDrawColor(200, 200, 200);
-      doc.rect(14, y, colW, 24);
-      doc.rect(14 + colW + 8, y, colW, 24);
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(8);
-      doc.setTextColor(148, 163, 184);
-      doc.text('Signature et cachet', 17, y + 5);
-      doc.text('Signature et cachet', 14 + colW + 8 + 3, y + 5);
-
-      y += 32;
-      doc.setFont('helvetica', 'italic');
-      doc.setFontSize(7.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text(
-        "NB : ce bon fait foi de réception de marchandise. Toute anomalie (quantité, état des articles) doit être mentionnée dans les observations avant signature.",
-        14, y, { maxWidth: pageWidth - 28 }
-      );
-
-      // ===== PIED DE PAGE (image officielle) =====
-      const pageHeight = doc.internal.pageSize.getHeight();
-      doc.addImage(footer.dataUrl, 'PNG', 0, pageHeight - footerH, pageWidth, footerH);
-
-      doc.save(`${bonLivraison?.numero || 'BL'}.pdf`);
-    } catch (err) {
-      toast.error('Erreur lors de la génération du bon de livraison');
-      console.error(err);
+      doc.setTextColor(30, 27, 75);
+      doc.text(`BON DE LIVRAISON ${numeroBL} (suite)`, M, 16);
+      doc.setDrawColor(249, 115, 22);
+      doc.setLineWidth(0.8);
+      doc.line(M, 19, pageWidth - M, 19);
+      y = 30;
     }
-  };
 
+    // Observations
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text('Observations / Remarques', M, y);
+    y += 3;
+    doc.setDrawColor(200, 200, 200);
+    doc.setLineWidth(0.2);
+    doc.rect(M, y, pageWidth - 2 * M, OBS_H);
+    y += OBS_H + 7;
+
+    // Signatures
+    const colW = (pageWidth - 2 * M - 8) / 2;
+    const xR = M + colW + 8;
+
+    doc.setFillColor(30, 27, 75);
+    doc.rect(M, y, colW, 7, 'F');
+    doc.setFillColor(249, 115, 22);
+    doc.rect(xR, y, colW, 7, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text('LIVRÉ PAR (POWERTECH)', M + 3, y + 5);
+    doc.text('REÇU PAR (CLIENT)', xR + 3, y + 5);
+
+    y += 13;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Nom : ${bonLivraison?.stockeurNom || ''}`, M, y);
+    doc.text(`Nom : ${clientNom}`, xR, y);
+    y += 6;
+    doc.text(`Date : ${dateJour}`, M, y);
+    doc.text('Date :', xR, y);
+
+    y += 4;
+    doc.setDrawColor(200, 200, 200);
+    doc.rect(M, y, colW, SIG_H);
+    doc.rect(xR, y, colW, SIG_H);
+    doc.setFont('helvetica', 'italic');
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text('Signature et cachet', M + 3, y + 5);
+    doc.text('Signature et cachet', xR + 3, y + 5);
+
+    y += SIG_H + 7;
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      "NB : ce bon fait foi de réception de marchandise. Toute anomalie (quantité, état des articles) doit être mentionnée dans les observations avant signature.",
+      M, y, { maxWidth: pageWidth - 2 * M }
+    );
+
+    // ---------- PIED DE PAGE OFFICIEL sur CHAQUE page ----------
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.addImage(footer.dataUrl, 'PNG', 0, pageHeight - footerH, pageWidth, footerH);
+    }
+
+    doc.save(`${numeroBL || 'BL'}.pdf`);
+  } catch (err) {
+    toast.error('Erreur lors de la génération du bon de livraison');
+    console.error(err);
+  }
+};
   // ===== ÉCRAN CONFIRMATION =====
   if (validated) {
     return (
@@ -4372,7 +4654,7 @@ function ClotureShowroomPanel() {
               background: 'var(--bg-table-row-hover)', borderRadius: 12, padding: '10px 14px',
             }}>
               <span>ℹ️</span>
-              <span>Chaque vente génère systématiquement <strong>2 bons de retrait</strong> — le compteur du Stockeur ne représente donc pas un nombre de ventes distinctes, mais un nombre d'actions de retrait validées.</span>
+              <span>Chaque vente génère <strong>un bon de retrait</strong>. Le compteur du Stockeur correspond donc au nombre de retraits validés, comparable au nombre de commandes payées.</span>
             </div>
           </>
         )}
