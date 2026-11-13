@@ -129,6 +129,65 @@ const styles = {
   productStock: { fontSize: '12px', color: 'var(--text-muted)', transition: 'color 0.3s ease' },
 };
 
+const PT = { orange: '#f47b20', orangeDark: '#d9650f', navy: '#0f172a' };
+
+const modalStyles = {
+  overlay: {
+    position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(15,23,42,.65)',
+    backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+  },
+  box: {
+    width: '100%', maxWidth: 720, maxHeight: '92vh', display: 'flex', flexDirection: 'column',
+    background: 'var(--bg-card, #fff)', borderRadius: 20, overflow: 'hidden',
+    boxShadow: '0 25px 70px rgba(0,0,0,.45)',
+  },
+  header: {
+    padding: '18px 24px', background: `linear-gradient(135deg, ${PT.navy}, #1e293b)`,
+    borderBottom: `4px solid ${PT.orange}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+  },
+  title: { margin: 0, color: '#fff', fontSize: 18, fontWeight: 800 },
+  close: {
+    width: 36, height: 36, borderRadius: '50%', border: 'none', cursor: 'pointer',
+    background: 'rgba(255,255,255,.12)', color: '#fff', fontSize: 18, fontWeight: 700,
+  },
+  tabs: { display: 'flex', gap: 8, padding: '14px 24px 0', borderBottom: '1px solid var(--border-color, #e5e7eb)' },
+  tab: (actif) => ({
+    padding: '10px 18px', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 14,
+    background: 'transparent', color: actif ? PT.orange : 'var(--text-muted, #64748b)',
+    borderBottom: actif ? `3px solid ${PT.orange}` : '3px solid transparent', marginBottom: -1,
+  }),
+  body: { padding: 24, overflowY: 'auto', flex: 1 },
+  grid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 },
+  full: { gridColumn: '1 / -1' },
+  label: { display: 'block', marginBottom: 6, fontSize: 13, fontWeight: 700, color: 'var(--text-primary, #0f172a)' },
+  input: {
+    width: '100%', boxSizing: 'border-box', padding: '11px 14px', borderRadius: 12, fontSize: 14,
+    border: '1.5px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)',
+    color: 'var(--text-primary, #0f172a)', outline: 'none',
+  },
+  footer: {
+    padding: '14px 24px', display: 'flex', justifyContent: 'flex-end', gap: 12,
+    borderTop: '1px solid var(--border-color, #e5e7eb)', background: 'var(--bg-card, #fff)',
+  },
+  btnCancel: {
+    padding: '11px 22px', borderRadius: 30, border: '1.5px solid var(--border-color, #cbd5e1)',
+    background: 'transparent', color: 'var(--text-primary, #0f172a)', fontWeight: 700, cursor: 'pointer',
+  },
+  btnOk: {
+    padding: '11px 28px', borderRadius: 30, border: 'none', cursor: 'pointer', fontWeight: 800, color: '#fff',
+    background: `linear-gradient(135deg, ${PT.orange}, ${PT.orangeDark})`, boxShadow: '0 6px 16px rgba(244,123,32,.4)',
+  },
+};
+
+function Champ({ label, requis, pleine, children }) {
+  return (
+    <div style={pleine ? modalStyles.full : undefined}>
+      <label style={modalStyles.label}>{label}{requis && <span style={{ color: PT.orange }}> *</span>}</label>
+      {children}
+    </div>
+  );
+}
+
 // ==================== TOKENS DASHBOARD : 1 jeu clair + 1 jeu sombre ====================
 const DASH_TOKENS = {
   dark: {
@@ -561,9 +620,7 @@ function CartComponent({ produits, user, onSaleComplete }) {
             return (
               <div key={p.id} style={{ ...styles.productCard, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 36, height: 36, borderRadius: 10, background: color + '22', color, border: `1.5px solid ${color}44`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, flexShrink: 0 }}>
-                    {initialsFor(p.nom)}
-                  </div>
+                  <ProduitPhoto code={p.referencePowertech || p.reference} size={64} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ ...styles.productName, marginBottom: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nom}</div>
                     <div style={{ fontSize: 11, color: isLow ? posColors.amber : 'var(--text-muted)', fontWeight: 600 }}>
@@ -1243,6 +1300,120 @@ function OfflineSyncManager() {
     </div>
   );
 }
+
+function ProduitPhoto({ code, size = 44 }) {
+  const [erreur, setErreur] = React.useState(false);
+  const [zoom, setZoom] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!zoom) return;
+    const onKey = (e) => e.key === 'Escape' && setZoom(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoom]);
+
+  if (!code || erreur) {
+    return (
+      <div
+        style={{
+          width: size,
+          height: size,
+          borderRadius: 8,
+          background: '#e5e7eb',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: size / 2,
+          flexShrink: 0,
+        }}
+      >
+        📦
+      </div>
+    );
+  }
+
+  const petite = `/produits/${code}.jpg`;
+  const grande = `/produits/grand/${code}.jpg`;
+
+  return (
+    <>
+      <img
+        src={petite}
+        alt={code}
+        onError={() => setErreur(true)}
+        onClick={() => setZoom(true)}
+        style={{
+          width: size,
+          height: size,
+          objectFit: 'cover',
+          borderRadius: 8,
+          cursor: 'zoom-in',
+          border: '1px solid #e5e7eb',
+          background: '#fff',
+          display: 'block',
+          flexShrink: 0,
+        }}
+      />
+
+      {zoom && createPortal(
+        <div
+          onClick={() => setZoom(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 99999,
+            background: 'rgba(0,0,0,.82)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+            cursor: 'zoom-out',
+          }}
+        >
+          <button
+            onClick={() => setZoom(false)}
+            style={{
+              position: 'absolute',
+              top: 20,
+              right: 24,
+              width: 44,
+              height: 44,
+              borderRadius: '50%',
+              border: 'none',
+              background: '#fff',
+              fontSize: 22,
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            ✕
+          </button>
+          <img
+            src={grande}
+            alt={code}
+            onError={(e) => {
+              e.currentTarget.onerror = null;
+              e.currentTarget.src = petite;
+            }}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: 'min(85vw, 800px)',
+              height: 'min(80vh, 800px)',
+              objectFit: 'contain',
+              background: '#fff',
+              borderRadius: 14,
+              boxShadow: '0 20px 60px rgba(0,0,0,.5)',
+              cursor: 'default',
+            }}
+          />
+          <div style={{ marginTop: 14, color: '#fff', fontWeight: 600, fontSize: 15 }}>{code}</div>
+        </div>,
+        document.body
+      )}
+    </>
+  );
+}
 // ==================== COMPOSANT PRINCIPAL ====================
 function StockManagement() {
   const { user, logout } = useAuth();
@@ -1257,7 +1428,7 @@ function StockManagement() {
   const [totalVentes, setTotalVentes] = useState(0);
   const [chiffreAffaire, setChiffreAffaire] = useState(0);
   const [caMois, setCaMois] = useState(0);
-  const [newProduct, setNewProduct] = useState({ reference: '', nom: '', marque: '', prixVente: '', quantiteStock: '', fournisseurNom: '' });
+  const [newProduct, setNewProduct] = useState({ reference: '', nom: '', marque: '', referencePowertech: '', designation: '', emplacement: '', prixVente: '', quantiteStock: '', fournisseurNom: '' });
   const [productErrors, setProductErrors] = useState({});
   const [editErrors, setEditErrors] = useState({});
   const productRules = {
@@ -1387,9 +1558,19 @@ function StockManagement() {
   }
   try {
       const fournisseurId = getFournisseurIdByName(newProduct.fournisseurNom);
-      await axios.post('http://localhost:8080/api/produits', { reference: newProduct.reference, nom: newProduct.nom, marque: newProduct.marque || '', prixVente: parseFloat(newProduct.prixVente), quantiteStock: parseInt(newProduct.quantiteStock), fournisseurId: fournisseurId || null });
+      await axios.post('http://localhost:8080/api/produits', {
+        reference: newProduct.reference,
+        nom: newProduct.designation || newProduct.nom,
+        marque: newProduct.marque || '',
+        referencePowertech: newProduct.referencePowertech || '',
+        designation: newProduct.designation || '',
+        emplacement: newProduct.emplacement || '',
+        prixVente: parseFloat(newProduct.prixVente),
+        quantiteStock: parseInt(newProduct.quantiteStock),
+        fournisseurId: fournisseurId || null
+      });
       setRefresh(prev => prev + 1);
-      setNewProduct({ reference: '', nom: '', marque: '', prixVente: '', quantiteStock: '', fournisseurNom: '' });
+      setNewProduct({ reference: '', nom: '', marque: '', referencePowertech: '', designation: '', emplacement: '', prixVente: '', quantiteStock: '', fournisseurNom: '' });
     setShowStockModal(false); setActiveSection('stocks');
     toast.success('Produit ajouté avec succès');
   } catch (err) { notifyError(err); }
@@ -1420,7 +1601,17 @@ function StockManagement() {
     e.preventDefault();
     if (!produitEdit) return;
     try {
-      await axios.put(`http://localhost:8080/api/produits/${produitEdit.id}`, { reference: produitEdit.reference, nom: produitEdit.nom, marque: produitEdit.marque || '', prixVente: produitEdit.prixVente, seuilAlerte: produitEdit.seuilAlerte || 5, fournisseurId: produitEdit.fournisseur?.id || null });
+      await axios.put(`http://localhost:8080/api/produits/${produitEdit.id}`, {
+        reference: produitEdit.reference,
+        nom: produitEdit.designation || produitEdit.nom,
+        marque: produitEdit.marque || '',
+        referencePowertech: produitEdit.referencePowertech || '',
+        designation: produitEdit.designation || '',
+        emplacement: produitEdit.emplacement || '',
+        prixVente: produitEdit.prixVente,
+        seuilAlerte: produitEdit.seuilAlerte || 5,
+        fournisseurId: produitEdit.fournisseur?.id || null
+      });
       setRefresh(prev => prev + 1); setShowEditModal(false); setProduitEdit(null); setActiveSection('stocks');
       toast.success('Produit modifié avec succès');
     } catch (err) { notifyError(err, 'Erreur lors de la modification'); }
@@ -2124,7 +2315,29 @@ const exportExcel = () => {
               textTransform: 'uppercase',
               letterSpacing: '0.5px'
             }}>
-              Nom
+              Référence Powertech
+            </th>
+            <th style={{ 
+              padding: '14px 16px', 
+              textAlign: 'left', 
+              fontSize: '12px', 
+              fontWeight: '600', 
+              color: 'var(--text-muted)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.5px'
+            }}>
+              Emplacement
+            </th>
+            <th style={{ 
+              padding: '14px 16px', 
+              textAlign: 'left', 
+              fontSize: '12px', 
+              fontWeight: '600', 
+              color: 'var(--text-muted)',
+              textTransform: 'uppercase',
+              letterSpacing: '0.5px'
+            }}>
+              Désignation
             </th>
             <th style={{ 
               padding: '14px 16px', 
@@ -2177,7 +2390,7 @@ const exportExcel = () => {
         <tbody>
           {paginatedProduits.length === 0 ? (
             <tr>
-              <td colSpan="7" style={{ 
+              <td colSpan="9" style={{ 
                 textAlign: 'center', 
                 padding: '60px 20px', 
                 color: 'var(--text-muted)'
@@ -2231,21 +2444,7 @@ const exportExcel = () => {
                     padding: '12px 16px',
                     borderBottom: '1px solid var(--border-color)'
                   }}>
-                    <div style={{ 
-                      width: '40px',
-                      height: '40px',
-                      borderRadius: '10px',
-                      background: avatarColor + '22',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '16px',
-                      fontWeight: '600',
-                      color: avatarColor,
-                      border: `2px solid ${avatarColor}44`
-                    }}>
-                      {initials}
-                    </div>
+                    <ProduitPhoto code={p.referencePowertech || p.reference} size={64} />
                   </td>
                   
                   <td style={{ 
@@ -2262,9 +2461,35 @@ const exportExcel = () => {
                     padding: '12px 16px',
                     borderBottom: '1px solid var(--border-color)',
                     color: 'var(--text-primary)',
+                    fontWeight: '500'
+                  }}>
+                    {p.referencePowertech || '-'}
+                  </td>
+                  
+                  <td style={{ 
+                    padding: '12px 16px',
+                    borderBottom: '1px solid var(--border-color)',
+                    color: 'var(--text-primary)',
                     fontWeight: '600'
                   }}>
-                    {p.nom}
+                    <span style={{
+                      display: 'inline-block',
+                      padding: '4px 12px',
+                      borderRadius: 20,
+                      background: 'rgba(59,130,246,.12)',
+                      color: '#3b82f6',
+                      fontWeight: 700,
+                      fontSize: 13,
+                    }}>{p.emplacement || '-'}</span>
+                  </td>
+
+                  <td style={{ 
+                    padding: '12px 16px',
+                    borderBottom: '1px solid var(--border-color)',
+                    color: 'var(--text-primary)',
+                    fontWeight: '500'
+                  }}>
+                    {p.designation || '-'}
                   </td>
                   
                   <td style={{ 
@@ -2428,139 +2653,139 @@ const exportExcel = () => {
 
     {/* ===== MODAL STOCK ===== */}
     {showStockModal && (
-      <div style={styles.modal}>
-        <div style={{ ...styles.modalContent, maxWidth: '580px' }}>
-          <div style={styles.flexBetween}>
-            <h3 style={{ color: 'var(--text-primary)' }}>📦 Gestion des stocks</h3>
-            <button onClick={() => setShowStockModal(false)} style={{ background: 'none', border: 'none', fontSize: '22px', color: 'var(--text-primary)' }}>✖️</button>
+      <div style={modalStyles.overlay}>
+        <div style={modalStyles.box}>
+          <div style={modalStyles.header}>
+            <h3 style={modalStyles.title}>📦 Gestion des stocks</h3>
+            <button type="button" style={modalStyles.close} onClick={() => setShowStockModal(false)}>✕</button>
           </div>
-          <div style={{ display: 'flex', gap: '12px', borderBottom: '1px solid var(--border-color)', marginBottom: '24px' }}>
-            <button 
-              onClick={() => setStockTab('add')} 
-              style={{ 
-                padding: '10px 18px', 
-                background: stockTab === 'add' ? '#3b82f6' : 'transparent', 
-                color: stockTab === 'add' ? 'white' : 'var(--text-secondary)', 
-                border: 'none', 
-                borderRadius: '40px', 
-                fontWeight: '600',
-                transition: '0.2s'
-              }}
-            >
-              ➕ Ajouter
-            </button>
-            <button 
-              onClick={() => setStockTab('restock')} 
-              style={{ 
-                padding: '10px 18px', 
-                background: stockTab === 'restock' ? '#3b82f6' : 'transparent', 
-                color: stockTab === 'restock' ? 'white' : 'var(--text-secondary)', 
-                border: 'none', 
-                borderRadius: '40px', 
-                fontWeight: '600',
-                transition: '0.2s'
-              }}
-            >
-              📥 Réapprovisionner
-            </button>
+
+          <div style={modalStyles.tabs}>
+            <button type="button" style={modalStyles.tab(stockTab === 'add')} onClick={() => setStockTab('add')}>➕ Ajouter</button>
+            <button type="button" style={modalStyles.tab(stockTab === 'restock')} onClick={() => setStockTab('restock')}>📥 Réapprovisionner</button>
           </div>
-          
-          {stockTab === 'add' && (
-            <form onSubmit={addProduct}>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Référence *</label>
-                <input
-                  style={{ ...styles.input, border: productErrors.reference ? '1.5px solid #ef4444' : styles.input.border }}
-                  value={newProduct.reference}
-                  onChange={e => { setNewProduct({ ...newProduct, reference: e.target.value }); setProductErrors(p => ({ ...p, reference: undefined })); }}
-                />
-                <FieldError message={productErrors.reference} />
+
+          <div style={modalStyles.body}>
+            {stockTab === 'add' && (
+              <div style={modalStyles.grid}>
+                <Champ label="Référence fournisseur" requis>
+                  <input
+                    style={{ ...modalStyles.input, border: productErrors.reference ? '1.5px solid #ef4444' : modalStyles.input.border }}
+                    value={newProduct.reference || ''}
+                    onChange={e => { setNewProduct({ ...newProduct, reference: e.target.value }); setProductErrors(p => ({ ...p, reference: undefined })); }}
+                  />
+                  {productErrors.reference && <div style={{ color: '#ef4444', fontSize: 12, marginTop: 6 }}>{productErrors.reference}</div>}
+                </Champ>
+
+                <Champ label="Référence Powertech">
+                  <input
+                    style={modalStyles.input}
+                    value={newProduct.referencePowertech || ''}
+                    onChange={e => setNewProduct({ ...newProduct, referencePowertech: e.target.value })}
+                    placeholder="Ex : PWT-001"
+                  />
+                </Champ>
+
+                <Champ label="Désignation" requis pleine>
+                  <input
+                    style={{ ...modalStyles.input, border: productErrors.nom ? '1.5px solid #ef4444' : modalStyles.input.border }}
+                    value={newProduct.designation || ''}
+                    onChange={e => { const value = e.target.value; setNewProduct({ ...newProduct, designation: value, nom: value }); setProductErrors(p => ({ ...p, nom: undefined })); }}
+                    placeholder="Ex : Écran 24 pouces"
+                  />
+                  {productErrors.nom && <div style={{ color: '#ef4444', fontSize: 12, marginTop: 6 }}>{productErrors.nom}</div>}
+                </Champ>
+
+                <Champ label="Emplacement">
+                  <input
+                    style={modalStyles.input}
+                    value={newProduct.emplacement || ''}
+                    onChange={e => setNewProduct({ ...newProduct, emplacement: e.target.value })}
+                    placeholder="Ex : A01"
+                  />
+                </Champ>
+
+                <Champ label="Marque">
+                  <input
+                    style={modalStyles.input}
+                    value={newProduct.marque || ''}
+                    onChange={e => setNewProduct({ ...newProduct, marque: e.target.value })}
+                    placeholder="Ex: DELL, HP, SAMSUNG"
+                  />
+                </Champ>
+
+                <Champ label="Prix (FCFA)" requis>
+                  <input
+                    type="number"
+                    style={{ ...modalStyles.input, border: productErrors.prixVente ? '1.5px solid #ef4444' : modalStyles.input.border }}
+                    value={newProduct.prixVente}
+                    onChange={e => { setNewProduct({ ...newProduct, prixVente: e.target.value }); setProductErrors(p => ({ ...p, prixVente: undefined })); }}
+                  />
+                  {productErrors.prixVente && <div style={{ color: '#ef4444', fontSize: 12, marginTop: 6 }}>{productErrors.prixVente}</div>}
+                </Champ>
+
+                <Champ label="Quantité initiale" requis>
+                  <input
+                    type="number"
+                    style={{ ...modalStyles.input, border: productErrors.quantiteStock ? '1.5px solid #ef4444' : modalStyles.input.border }}
+                    value={newProduct.quantiteStock}
+                    onChange={e => { setNewProduct({ ...newProduct, quantiteStock: e.target.value }); setProductErrors(p => ({ ...p, quantiteStock: undefined })); }}
+                  />
+                  {productErrors.quantiteStock && <div style={{ color: '#ef4444', fontSize: 12, marginTop: 6 }}>{productErrors.quantiteStock}</div>}
+                </Champ>
+
+                <Champ label="Fournisseur" pleine>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    spellCheck="false"
+                    style={modalStyles.input}
+                    value={newProduct.fournisseurNom}
+                    onChange={e => setNewProduct({ ...newProduct, fournisseurNom: e.target.value })}
+                    placeholder="Nom du fournisseur"
+                  />
+                </Champ>
               </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Nom *</label>
-                <input
-                  style={{ ...styles.input, border: productErrors.nom ? '1.5px solid #ef4444' : styles.input.border }}
-                  value={newProduct.nom}
-                  onChange={e => { setNewProduct({ ...newProduct, nom: e.target.value }); setProductErrors(p => ({ ...p, nom: undefined })); }}
-                />
-                <FieldError message={productErrors.nom} />
+            )}
+
+            {stockTab === 'restock' && (
+              <div style={modalStyles.grid}>
+                <Champ label="Produit" requis pleine>
+                  <select style={modalStyles.input} value={restockProductId} onChange={e => setRestockProductId(parseInt(e.target.value))} required>
+                    <option value="">-- Sélectionner --</option>
+                    {produits.map(p => <option key={p.id} value={p.id}>{p.nom} (Stock: {p.quantiteStock})</option>)}
+                  </select>
+                </Champ>
+
+                <Champ label="Quantité" requis>
+                  <input type="number" style={modalStyles.input} value={restockQuantity} onChange={e => setRestockQuantity(parseInt(e.target.value))} min="1" required />
+                </Champ>
+
+                <Champ label="Fournisseur" pleine>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    spellCheck="false"
+                    style={modalStyles.input}
+                    value={restockSupplier}
+                    onChange={e => setRestockSupplier(e.target.value)}
+                    placeholder="Nom du fournisseur"
+                  />
+                </Champ>
               </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Marque</label>
-                <input style={styles.input} value={newProduct.marque || ''} onChange={e => setNewProduct({ ...newProduct, marque: e.target.value })} placeholder="Ex: DELL, HP, SAMSUNG" />
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Prix (FCFA) *</label>
-                <input
-                  type="number"
-                  style={{ ...styles.input, border: productErrors.prixVente ? '1.5px solid #ef4444' : styles.input.border }}
-                  value={newProduct.prixVente}
-                  onChange={e => { setNewProduct({ ...newProduct, prixVente: e.target.value }); setProductErrors(p => ({ ...p, prixVente: undefined })); }}
-                />
-                <FieldError message={productErrors.prixVente} />
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Quantité initiale *</label>
-                <input
-                  type="number"
-                  style={{ ...styles.input, border: productErrors.quantiteStock ? '1.5px solid #ef4444' : styles.input.border }}
-                  value={newProduct.quantiteStock}
-                  onChange={e => { setNewProduct({ ...newProduct, quantiteStock: e.target.value }); setProductErrors(p => ({ ...p, quantiteStock: undefined })); }}
-                />
-                <FieldError message={productErrors.quantiteStock} />
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Fournisseur</label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck="false"
-                  style={styles.input}
-                  value={newProduct.fournisseurNom}
-                  onChange={e => setNewProduct({ ...newProduct, fournisseurNom: e.target.value })}
-                  placeholder="Nom du fournisseur"
-                />
-              </div>
-              <div style={styles.gap2}>
-                <button type="submit" style={styles.btnPrimary}>✅ Ajouter</button>
-                <button type="button" onClick={() => setShowStockModal(false)} style={{ ...styles.btnPrimary, background: '#94a3b8' }}>Annuler</button>
-              </div>
-            </form>
-          )}
-          
-          {stockTab === 'restock' && (
-            <form onSubmit={handleRestock}>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Produit *</label>
-                <select style={styles.input} value={restockProductId} onChange={e => setRestockProductId(parseInt(e.target.value))} required>
-                  <option value="">-- Sélectionner --</option>
-                  {produits.map(p => <option key={p.id} value={p.id}>{p.nom} (Stock: {p.quantiteStock})</option>)}
-                </select>
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Quantité *</label>
-                <input type="number" style={styles.input} value={restockQuantity} onChange={e => setRestockQuantity(parseInt(e.target.value))} min="1" required />
-              </div>
-              <div style={styles.formGroup}>
-                <label style={styles.label}>Fournisseur</label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  spellCheck="false"
-                  style={styles.input}
-                  value={restockSupplier}
-                  onChange={e => setRestockSupplier(e.target.value)}
-                  placeholder="Nom du fournisseur"
-                />
-              </div>
-              <div style={styles.gap2}>
-                <button type="submit" style={styles.btnPrimary} disabled={restockLoading}>
-                  {restockLoading ? '⏳ Traitement...' : '📥 Réapprovisionner'}
-                </button>
-                <button type="button" onClick={() => setShowStockModal(false)} style={{ ...styles.btnPrimary, background: '#94a3b8' }}>Annuler</button>
-              </div>
-            </form>
-          )}
+            )}
+          </div>
+
+          <div style={modalStyles.footer}>
+            <button type="button" style={modalStyles.btnCancel} onClick={() => setShowStockModal(false)}>Annuler</button>
+            {stockTab === 'add' ? (
+              <button type="button" style={modalStyles.btnOk} onClick={addProduct}>Ajouter le produit</button>
+            ) : (
+              <button type="button" style={modalStyles.btnOk} onClick={handleRestock} disabled={restockLoading}>
+                {restockLoading ? '⏳ Traitement...' : 'Valider'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     )}
@@ -2584,13 +2809,28 @@ const exportExcel = () => {
               <FieldError message={editErrors.reference} />
             </div>
             <div style={styles.formGroup}>
-              <label style={styles.label}>Nom *</label>
+              <label style={styles.label}>Référence Powertech</label>
+              <input style={styles.input} value={produitEdit.referencePowertech || ''} onChange={e => setProduitEdit({ ...produitEdit, referencePowertech: e.target.value })} placeholder="Ex: PWT-001" />
+            </div>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Désignation</label>
               <input
-                style={{ ...styles.input, border: editErrors.nom ? '1.5px solid #ef4444' : styles.input.border }}
-                value={produitEdit.nom}
-                onChange={e => { setProduitEdit({ ...produitEdit, nom: e.target.value }); setEditErrors(p => ({ ...p, nom: undefined })); }}
+                style={styles.input}
+                value={produitEdit.designation || ''}
+                onChange={e => {
+                  const value = e.target.value;
+                  setProduitEdit({ ...produitEdit, designation: value, nom: value });
+                }}
+                placeholder="Ex: Écran 24 pouces"
               />
-              <FieldError message={editErrors.nom} />
+            </div>
+            <div style={styles.formGroup}>
+              <label style={styles.label}>Emplacement</label>
+              <input
+                style={styles.input}
+                value={produitEdit.emplacement || ''}
+                onChange={e => setProduitEdit({ ...produitEdit, emplacement: e.target.value })}
+              />
             </div>
             <div style={styles.formGroup}>
               <label style={styles.label}>Marque</label>
@@ -2829,13 +3069,6 @@ function CommandeClientPanel({ user }) {
   // ===== OUTILS LOCAUX =====
   const fmt = (n) => Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   const authConfig = () => ({ headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
-  const PALETTE = ['#f59e0b', '#f97316', '#14b8a6', '#6366f1', '#ef4444', '#3b82f6'];
-  const initiales = (nom = '') => {
-    const mots = nom.trim().split(/\s+/).filter(Boolean);
-    if (mots.length === 0) return '?';
-    if (mots.length === 1) return mots[0][0].toUpperCase();
-    return (mots[0][0] + mots[1][0]).toUpperCase();
-  };
 
   const S = {
     card: { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 20, boxShadow: 'var(--shadow)' },
@@ -2876,6 +3109,8 @@ function CommandeClientPanel({ user }) {
     (p.quantiteStock || 0) > 0 &&
     ((p.nom || '').toLowerCase().includes(termes) ||
       (p.reference || '').toLowerCase().includes(termes) ||
+      (p.referencePowertech || '').toLowerCase().includes(termes) ||
+      (p.designation || '').toLowerCase().includes(termes) ||
       (p.marque || '').toLowerCase().includes(termes))
   );
 
@@ -3217,17 +3452,15 @@ function CommandeClientPanel({ user }) {
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
               {produitsFiltres.map(p => {
-                const couleur = PALETTE[p.id % PALETTE.length];
                 const dansPanier = panier.find(i => i.id === p.id)?.quantite || 0;
                 const disponible = p.quantiteStock - dansPanier;
                 const qte = getQte(p.id);
                 return (
                   <div key={p.id} style={{ border: '1px solid var(--border-color)', borderRadius: 16, padding: 14, background: 'var(--bg-card)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                      <div style={{
-                        width: 40, height: 40, borderRadius: 11, background: couleur + '1c', color: couleur,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700, flexShrink: 0,
-                      }}>{initiales(p.nom)}</div>
+                      <div style={{ flexShrink: 0 }}>
+                        <ProduitPhoto code={p.referencePowertech} size={56} />
+                      </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nom}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
