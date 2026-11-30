@@ -1870,8 +1870,11 @@ const exportExcel = () => {
   overflowX: 'hidden', 
   display: 'flex', 
   flexDirection: 'column',
-  background: 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)',
-  borderRight: '1px solid rgba(255,255,255,0.06)',
+  background: theme === 'light'
+    ? 'linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%)'
+    : 'linear-gradient(180deg, #0f172a 0%, #1e293b 100%)',
+  borderRight: theme === 'light' ? '1px solid rgba(148,163,184,0.22)' : '1px solid rgba(255,255,255,0.06)',
+  boxShadow: theme === 'light' ? '4px 0 20px rgba(15, 23, 42, 0.08)' : '4px 0 20px rgba(247, 242, 242, 0.08)',
 }}>
   
   {/* ===== LISERÉ D'ACCENT GRADIENT ===== */}
@@ -1912,11 +1915,12 @@ const exportExcel = () => {
   <div style={{ 
     margin: '4px 16px 16px 16px', 
     padding: '14px 16px', 
-    background: 'rgba(255,255,255,0.06)',
+    background: theme === 'light' ? '#ffffff' : 'rgba(255,255,255,0.06)',
     borderRadius: 14, 
-    border: '1px solid rgba(255,255,255,0.06)',
+    border: theme === 'light' ? '1px solid rgba(148,163,184,0.18)' : '1px solid rgba(255,255,255,0.06)',
     flexShrink: 0,
-    backdropFilter: 'blur(10px)'
+    backdropFilter: 'blur(10px)',
+    boxShadow: theme === 'light' ? '0 8px 24px rgba(15,23,42,0.05)' : 'none'
   }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
       <div style={{
@@ -1936,71 +1940,13 @@ const exportExcel = () => {
         {user?.nom?.charAt(0) || 'U'}
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: 'white', lineHeight: 1.3 }}>
+        <div style={{ fontSize: 14, fontWeight: 600, color: theme === 'light' ? '#0f172a' : 'white', lineHeight: 1.3 }}>
           {user?.nom || 'Utilisateur'}
         </div>
-        <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>
+        <div style={{ fontSize: 11, color: theme === 'light' ? '#64748b' : '#94a3b8', marginTop: 2 }}>
           {getRoleLabel()}
         </div>
       </div>
-    </div>
-  </div>
-
-  {/* ===== TOGGLE THÈME ===== */}
-  <div
-    onClick={toggleTheme}
-    style={{
-      margin: '0 16px 20px 16px',
-      padding: '10px 14px',
-      background: 'rgba(255,255,255,0.05)',
-      borderRadius: 12,
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      cursor: 'pointer',
-      border: '1px solid rgba(255,255,255,0.06)',
-      transition: '0.3s ease',
-      flexShrink: 0,
-    }}
-    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.08)'; }}
-    onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; }}
-  >
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-      <div style={{
-        width: 28,
-        height: 28,
-        borderRadius: 8,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: theme === 'dark' ? 'rgba(99,102,241,0.2)' : 'rgba(245,158,11,0.2)',
-        fontSize: 14,
-      }}>{theme === 'light' ? '☀️' : '🌙'}</div>
-      <span style={{ color: '#cbd5e1', fontSize: 13, fontWeight: 500 }}>
-        {theme === 'light' ? 'Mode clair' : 'Mode sombre'}
-      </span>
-    </div>
-    <div style={{
-      width: 44,
-      height: 24,
-      background: theme === 'dark' ? 'linear-gradient(135deg, #3b82f6, #6366f1)' : '#475569',
-      borderRadius: 12,
-      position: 'relative',
-      transition: '0.3s',
-      flexShrink: 0,
-      boxShadow: theme === 'dark' ? '0 0 20px rgba(59,130,246,0.3)' : 'none'
-    }}>
-      <div style={{
-        width: 18,
-        height: 18,
-        background: 'white',
-        borderRadius: '50%',
-        position: 'absolute',
-        top: 3,
-        left: theme === 'dark' ? '23px' : '3px',
-        transition: '0.3s',
-        boxShadow: '0 2px 8px rgba(0,0,0,0.2)'
-      }} />
     </div>
   </div>
 
@@ -2009,7 +1955,7 @@ const exportExcel = () => {
     <span style={{ 
       fontSize: 10, 
       fontWeight: 700, 
-      color: '#64748b', 
+      color: theme === 'light' ? '#64748b' : '#f59e0b', 
       textTransform: 'uppercase', 
       letterSpacing: '1.2px',
       display: 'flex',
@@ -2059,22 +2005,26 @@ const exportExcel = () => {
               fontSize: 14,
               position: 'relative',
               flexShrink: 0,
-              background: isActive ? `linear-gradient(135deg, ${c}, ${c}dd)` : 'transparent',
-              color: isActive ? 'white' : '#94a3b8',
+                background: isActive
+                ? `linear-gradient(135deg, ${theme === 'dark' ? '#f59e0b' : '#f97316'}, ${c})`
+                : 'transparent',
+              color: isActive
+                ? (theme === 'dark' ? '#fff7ed' : '#ffffff')
+                : (theme === 'light' ? '#334155' : '#f7c98b'),
               boxShadow: isActive ? `0 4px 20px ${c}4d` : 'none',
               transition: 'all .25s ease',
               transform: isActive ? 'translateX(3px)' : 'none',
             }}
             onMouseEnter={e => { 
               if (!isActive) {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.05)';
-                e.currentTarget.style.color = '#f1f5f9';
+                e.currentTarget.style.background = theme === 'light' ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.05)';
+                e.currentTarget.style.color = theme === 'light' ? '#0f172a' : '#f7c98b';
               }
             }}
             onMouseLeave={e => { 
               if (!isActive) {
                 e.currentTarget.style.background = 'transparent';
-                e.currentTarget.style.color = '#94a3b8';
+                e.currentTarget.style.color = theme === 'light' ? '#334155' : '#f7c98b';
               }
             }}
           >
@@ -2103,8 +2053,10 @@ const exportExcel = () => {
               justifyContent: 'center',
               fontSize: 15,
               flexShrink: 0,
-              background: isActive ? 'rgba(255,255,255,0.18)' : `rgba(255,255,255,0.04)`,
-              border: isActive ? 'none' : `1px solid rgba(255,255,255,0.06)`,
+              background: isActive
+                ? (theme === 'light' ? 'rgba(249,115,22,0.18)' : 'rgba(255,255,255,0.18)')
+                : (theme === 'light' ? 'rgba(15,23,42,0.04)' : 'rgba(255,255,255,0.04)'),
+              border: isActive ? 'none' : (theme === 'light' ? '1px solid rgba(148,163,184,0.18)' : '1px solid rgba(255,255,255,0.06)'),
               transition: '0.25s ease'
             }}>
               {item.icon}
@@ -2192,7 +2144,31 @@ const exportExcel = () => {
               <div style={styles.headerSubtitle}>{getRoleLabel()} – Dakar, Sénégal</div>
             </div>
           </div>
-          <div style={styles.headerPhone}>📞 (+221) 766432045</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={styles.headerPhone}>📞 (+221) 766432045</div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Activer le mode sombre' : 'Activer le mode clair'}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 54,
+                height: 38,
+                border: theme === 'light' ? '1px solid rgba(148,163,184,0.35)' : '1px solid rgba(245,158,11,0.35)',
+                borderRadius: 999,
+                background: theme === 'light' ? '#ffffff' : '#1f2937',
+                color: theme === 'light' ? '#f59e0b' : '#f59e0b',
+                cursor: 'pointer',
+                boxShadow: theme === 'light' ? '0 6px 18px rgba(15,23,42,0.08)' : '0 6px 18px rgba(245,158,11,0.18)',
+                fontSize: 18,
+                fontWeight: 700,
+              }}
+            >
+              {theme === 'light' ? '☀️' : '🌙'}
+            </button>
+          </div>
         </div>
 
         {/* ===== SECTIONS ===== */}
