@@ -3087,7 +3087,8 @@ function CommandeClientPanel({ user }) {
       (p.reference || '').toLowerCase().includes(termes) ||
       (p.referencePowertech || '').toLowerCase().includes(termes) ||
       (p.designation || '').toLowerCase().includes(termes) ||
-      (p.marque || '').toLowerCase().includes(termes))
+      (p.marque || '').toLowerCase().includes(termes) ||
+      (p.emplacement || '').toLowerCase().includes(termes))
   );
 
   const nbArticles = panier.reduce((s, i) => s + i.quantite, 0);
@@ -3439,9 +3440,15 @@ function CommandeClientPanel({ user }) {
                       </div>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nom}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          Stock : {p.quantiteStock}
-                          {dansPanier > 0 && <span style={{ color: '#10b981', fontWeight: 700 }}> · {dansPanier} au panier</span>}
+                        <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                          <span>Stock : {p.quantiteStock}</span>
+                          {p.emplacement && (
+                            <span style={{
+                              background: 'rgba(244,123,32,.14)', color: '#f47b20', fontWeight: 800,
+                              padding: '2px 8px', borderRadius: 20, fontSize: 11, whiteSpace: 'nowrap',
+                            }}>📍 {p.emplacement}</span>
+                          )}
+                          {dansPanier > 0 && <span style={{ color: '#10b981', fontWeight: 700 }}>· {dansPanier} au panier</span>}
                         </div>
                       </div>
                     </div>
