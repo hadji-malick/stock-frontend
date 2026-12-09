@@ -3019,6 +3019,348 @@ const exportExcel = () => {
 }
 
 // ==================== COMMANDE CLIENT PANEL ====================
+// ======================= PRO FORMA + DÉSIGNATION =======================
+const PF = { orange: '#f47b20', orangeDark: '#d9650f', navy: '#0f172a' };
+
+const ENTREPRISE = { nom: 'POWERTECH ENGINEERING GROUP', adresse: 'Dakar, Sénégal', tel: '(+221) 766432045' };
+
+const CONDITIONS_PROFORMA = [
+  "Validité de l'offre : 30 jours à compter de la date d'émission.",
+  'Prix exprimés en FCFA, hors taxes. TVA de 18 % appliquée sur le total hors taxes.',
+  'Paiement : à la commande.',
+  'Délai de livraison : selon disponibilité des articles en stock.',
+];
+
+const fcfa = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+const urlVersDataUrl = (url) =>
+  fetch(url)
+    .then((r) => {
+      if (!r.ok) throw new Error('introuvable');
+      return r.blob();
+    })
+    .then((blob) => {
+      if (!blob.type.startsWith('image/')) throw new Error('pas une image');
+      return new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+      });
+    });
+
+const formatImage = (d) => (d.startsWith('data:image/png') ? 'PNG' : 'JPEG');
+
+function calculerTotauxProforma(items, fraisTransport) {
+  const totalProduits = items.reduce((s, i) => s + (Number(i.prixVente) || 0) * (Number(i.quantite) || 0), 0);
+  const transport = Number(fraisTransport) || 0;
+  const totalHT = totalProduits + transport;
+  const tva = Math.round(totalHT * 0.18);
+  return { totalProduits, transport, totalHT, tva, totalTTC: totalHT + tva };
+}
+
+function genererNumeroProforma() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `PF-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+async function construirePDFProforma({ items, produits, clientNom, zoneNom, fraisTransport, numero, vendeurNom }) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = doc.internal.pageSize.getWidth();
+  const H = doc.internal.pageSize.getHeight();
+  const M = 14;
+  const T = calculerTotauxProforma(items, fraisTransport);
+  const lignes = items.map((i) => ({ ...(produits.find((p) => p.id === i.id) || {}), ...i }));
+
+  const [logoData, photos] = await Promise.all([
+    urlVersDataUrl(logo).catch(() => null),
+    Promise.all(
+      lignes.map((l) =>
+        l.referencePowertech ? urlVersDataUrl(`/produits/${l.referencePowertech}.jpg`).catch(() => null) : Promise.resolve(null)
+      )
+    ),
+  ]);
+
+  if (logoData) {
+    const props = doc.getImageProperties(logoData);
+    const lw = 46;
+    const lh = (props.height / props.width) * lw;
+    doc.addImage(logoData, formatImage(logoData), M, 10, lw, lh);
+  }
+  const dateEmission = new Date();
+  const dateValidite = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(20);
+  doc.setTextColor(244, 123, 32);
+  doc.text('FACTURE PROFORMA', W - M, 17, { align: 'right' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`N° ${numero}`, W - M, 23, { align: 'right' });
+  doc.text(`Date : ${dateEmission.toLocaleDateString('fr-FR')}`, W - M, 28, { align: 'right' });
+  doc.text(`Valable jusqu'au : ${dateValidite.toLocaleDateString('fr-FR')}`, W - M, 33, { align: 'right' });
+  doc.setDrawColor(244, 123, 32);
+  doc.setLineWidth(0.8);
+  doc.line(M, 38, W - M, 38);
+
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(M, 43, W - 2 * M, 24, 2, 2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(100, 116, 139);
+  doc.text('CLIENT', M + 4, 49);
+  doc.text('LIVRAISON', W / 2 + 4, 49);
+  doc.setFontSize(11);
+  doc.setTextColor(15, 23, 42);
+  doc.text(clientNom || 'Client', M + 4, 56);
+  doc.text(zoneNom || 'Retrait en magasin', W / 2 + 4, 56);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(71, 85, 105);
+  doc.text(`Établie par : ${vendeurNom || ''}`, M + 4, 62);
+  if (zoneNom && T.transport > 0) doc.text(`Frais de transport : ${fcfa(T.transport)} FCFA`, W / 2 + 4, 62);
+
+  autoTable(doc, {
+    startY: 73,
+    margin: { left: M, right: M, bottom: 28 },
+    head: [['', 'Réf. Powertech', 'Désignation', 'Qté', 'PU HT (FCFA)', 'Total HT (FCFA)']],
+    body: lignes.map((l) => [
+      '',
+      l.referencePowertech || l.reference || '-',
+      l.designation || l.nom || '',
+      String(l.quantite),
+      fcfa(l.prixVente),
+      fcfa((Number(l.prixVente) || 0) * (Number(l.quantite) || 0)),
+    ]),
+    theme: 'grid',
+    styles: { fontSize: 8.5, cellPadding: 2, valign: 'middle', lineColor: [226, 232, 240], lineWidth: 0.2, minCellHeight: 14, overflow: 'linebreak' },
+    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold', halign: 'center', minCellHeight: 9 },
+    columnStyles: {
+      0: { cellWidth: 16 },
+      1: { cellWidth: 28 },
+      2: { cellWidth: 72 },
+      3: { cellWidth: 12, halign: 'center' },
+      4: { cellWidth: 26, halign: 'right' },
+      5: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+    },
+    didDrawCell: (data) => {
+      if (data.section === 'body' && data.column.index === 0) {
+        const img = photos[data.row.index];
+        if (img) {
+          try { doc.addImage(img, formatImage(img), data.cell.x + 1.5, data.cell.y + 1.5, 11, 11); } catch (e) { /* photo ignorée */ }
+        }
+      }
+    },
+  });
+
+  let y = doc.lastAutoTable.finalY + 8;
+  if (y > H - 90) { doc.addPage(); y = 20; }
+  const bx = W - M - 84;
+  const rows = [['Total produits HT', T.totalProduits]];
+  if (T.transport > 0) rows.push([`Transport (${zoneNom})`, T.transport]);
+  rows.push(['Total HT', T.totalHT], ['TVA (18 %)', T.tva]);
+  doc.setFontSize(10);
+  rows.forEach(([lib, val]) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text(lib, bx, y);
+    doc.setTextColor(15, 23, 42);
+    doc.text(`${fcfa(val)} FCFA`, W - M, y, { align: 'right' });
+    y += 6.5;
+  });
+  doc.setFillColor(244, 123, 32);
+  doc.roundedRect(bx - 4, y - 3, 88, 11, 2, 2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(255, 255, 255);
+  doc.text('TOTAL TTC', bx, y + 4.2);
+  doc.text(`${fcfa(T.totalTTC)} FCFA`, W - M, y + 4.2, { align: 'right' });
+  y += 22;
+
+  if (y > H - 55) { doc.addPage(); y = 20; }
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(15, 23, 42);
+  doc.text('CONDITIONS', M, y);
+  y += 5;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  CONDITIONS_PROFORMA.forEach((c) => {
+    const l = doc.splitTextToSize(`• ${c}`, W - 2 * M);
+    doc.text(l, M, y);
+    y += 4.5 * l.length;
+  });
+
+  const n = doc.getNumberOfPages();
+  for (let p = 1; p <= n; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(244, 123, 32);
+    doc.setLineWidth(0.6);
+    doc.line(M, H - 18, W - M, H - 18);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(15, 23, 42);
+    doc.text(ENTREPRISE.nom, M, H - 13);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text(`${ENTREPRISE.adresse}  |  Tel : ${ENTREPRISE.tel}`, M, H - 9);
+    doc.text(`Facture proforma ${numero}  -  Page ${p}/${n}`, W - M, H - 9, { align: 'right' });
+  }
+  return { doc, totaux: T };
+}
+
+function DesignationModal({ produit, onClose }) {
+  const [grandeKO, setGrandeKO] = useState(false);
+  useEffect(() => {
+    const onKey = (e) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const code = produit.referencePowertech;
+  const src = code ? (grandeKO ? `/produits/${code}.jpg` : `/produits/grand/${code}.jpg`) : null;
+  const ligne = (lib, val) => val ? (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderBottom: '1px solid var(--border-color, #e5e7eb)', fontSize: 13 }}>
+      <span style={{ color: 'var(--text-muted, #64748b)' }}>{lib}</span>
+      <strong style={{ color: 'var(--text-primary, #0f172a)', textAlign: 'right' }}>{val}</strong>
+    </div>
+  ) : null;
+
+  return createPortal(
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 99999, background: 'rgba(15,23,42,.75)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 520, maxHeight: '92vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-card, #fff)', borderRadius: 20, overflow: 'hidden', boxShadow: '0 25px 70px rgba(0,0,0,.5)' }}>
+        <div style={{ padding: '16px 22px', background: `linear-gradient(135deg, ${PF.navy}, #1e293b)`, borderBottom: `4px solid ${PF.orange}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ color: '#fff', fontWeight: 800, fontSize: 16 }}>Détail du produit</div>
+          <button onClick={onClose} style={{ width: 34, height: 34, borderRadius: '50%', border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,.14)', color: '#fff', fontSize: 16, fontWeight: 700 }}>✕</button>
+        </div>
+        <div style={{ padding: 22, overflowY: 'auto' }}>
+          {src && (
+            <div style={{ textAlign: 'center', marginBottom: 16 }}>
+              <img src={src} alt={code} onError={() => (grandeKO ? null : setGrandeKO(true))}
+                style={{ maxWidth: '100%', maxHeight: 260, objectFit: 'contain', borderRadius: 14, background: '#fff', border: '1px solid var(--border-color, #e5e7eb)' }} />
+            </div>
+          )}
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 1, color: PF.orange, marginBottom: 6 }}>DÉSIGNATION COMPLÈTE</div>
+          <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.5, color: 'var(--text-primary, #0f172a)', marginBottom: 16, wordBreak: 'break-word' }}>
+            {produit.designation || produit.nom}
+          </div>
+          {ligne('Réf. Powertech', produit.referencePowertech)}
+          {ligne('Réf. fournisseur', produit.reference)}
+          {ligne('Marque', produit.marque)}
+          {ligne('Emplacement', produit.emplacement)}
+          {ligne('Stock disponible', produit.quantiteStock)}
+          {ligne('Prix HT', `${fcfa(produit.prixVente)} FCFA`)}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTransport = 0, vendeurNom, onClose }) {
+  const { token } = useAuth();
+  const numero = useMemo(() => genererNumeroProforma(), []);
+  const T = useMemo(() => calculerTotauxProforma(items, fraisTransport), [items, fraisTransport]);
+  const [email, setEmail] = useState('');
+  const [message, setMessage] = useState(
+    `Bonjour${clientNom ? ' ' + clientNom : ''},\n\nSuite à notre échange, veuillez trouver ci-joint notre facture proforma n° ${numero}.\n\nElle reste valable 30 jours. Nous restons à votre disposition pour toute précision et pour finaliser votre commande.\n\nCordialement,\n${vendeurNom || ''}\nPowertech Engineering Group`
+  );
+  const [busy, setBusy] = useState(false);
+  const emailValide = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email.trim());
+  const lignes = items.map((i) => ({ ...(produits.find((p) => p.id === i.id) || {}), ...i }));
+  const generer = () => construirePDFProforma({ items, produits, clientNom, zoneNom, fraisTransport, numero, vendeurNom });
+
+  const telecharger = async () => {
+    setBusy(true);
+    try {
+      const { doc } = await generer();
+      doc.save(`Proforma-${numero}.pdf`);
+    } catch (e) {
+      toast.error('Impossible de générer le PDF');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const envoyer = async () => {
+    if (!emailValide) { toast.error('Adresse email du client invalide'); return; }
+    setBusy(true);
+    try {
+      const { doc } = await generer();
+      const pdfBase64 = doc.output('datauristring').split(',')[1];
+      await axios.post(
+        'http://localhost:8080/api/proforma/envoyer',
+        { email: email.trim(), clientNom: clientNom || '', numero, message, pdfBase64, expediteurNom: vendeurNom || '' },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      toast.success(`Facture proforma envoyée à ${email.trim()}`);
+      onClose();
+    } catch (e) {
+      toast.error(e.response?.data?.error || "Échec de l'envoi de l'email");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const champ = { width: '100%', boxSizing: 'border-box', padding: '11px 14px', borderRadius: 12, fontSize: 14, border: '1.5px solid var(--border-color, #e2e8f0)', background: 'var(--bg-input, #fff)', color: 'var(--text-primary, #0f172a)', outline: 'none', fontFamily: 'inherit' };
+  const lib = { display: 'block', marginBottom: 6, fontSize: 13, fontWeight: 700, color: 'var(--text-primary, #0f172a)' };
+
+  return createPortal(
+    <div style={{ position: 'fixed', inset: 0, zIndex: 99998, background: 'rgba(15,23,42,.7)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div style={{ width: '100%', maxWidth: 960, maxHeight: '94vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-card, #fff)', borderRadius: 22, overflow: 'hidden', boxShadow: '0 25px 70px rgba(0,0,0,.5)' }}>
+        <div style={{ padding: '16px 24px', background: `linear-gradient(135deg, ${PF.navy}, #1e293b)`, borderBottom: `4px solid ${PF.orange}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div><div style={{ color: '#fff', fontWeight: 800, fontSize: 18 }}>📄 Facture proforma</div><div style={{ color: PF.orange, fontSize: 12, fontWeight: 700, marginTop: 2 }}>N° {numero}</div></div>
+          <button onClick={onClose} style={{ width: 36, height: 36, borderRadius: '50%', border: 'none', cursor: 'pointer', background: 'rgba(255,255,255,.14)', color: '#fff', fontSize: 18, fontWeight: 700 }}>✕</button>
+        </div>
+        <div style={{ padding: 24, overflowY: 'auto', flex: 1, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1, color: PF.orange, marginBottom: 10 }}>RÉCAPITULATIF</div>
+            <div style={{ fontSize: 13, color: 'var(--text-muted, #64748b)', marginBottom: 12 }}>
+              Client : <strong style={{ color: 'var(--text-primary, #0f172a)' }}>{clientNom || 'Non renseigné'}</strong><br />
+              Livraison : <strong style={{ color: 'var(--text-primary, #0f172a)' }}>{zoneNom || 'Retrait en magasin'}</strong>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 300, overflowY: 'auto', paddingRight: 4 }}>
+              {lignes.map((l) => (
+                <div key={l.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 8, borderRadius: 12, border: '1px solid var(--border-color, #e5e7eb)' }}>
+                  <ProduitPhoto code={l.referencePowertech} size={40} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary, #0f172a)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.designation || l.nom}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted, #64748b)' }}>{l.quantite} × {fcfa(l.prixVente)} FCFA</div>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: 13, color: 'var(--text-primary, #0f172a)' }}>{fcfa((Number(l.prixVente) || 0) * (Number(l.quantite) || 0))}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ marginTop: 14, padding: 14, borderRadius: 14, background: 'rgba(244,123,32,.08)', fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Produits HT</span><strong>{fcfa(T.totalProduits)} FCFA</strong></div>
+              {T.transport > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>Transport</span><strong>{fcfa(T.transport)} FCFA</strong></div>}
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>Total HT</span><strong>{fcfa(T.totalHT)} FCFA</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>TVA 18 %</span><strong>{fcfa(T.tva)} FCFA</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(244,123,32,.35)', fontSize: 16, color: PF.orange, fontWeight: 800 }}><span>Total TTC</span><span>{fcfa(T.totalTTC)} FCFA</span></div>
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: 1, color: PF.orange, marginBottom: 10 }}>ENVOYER AU CLIENT</div>
+            <label style={lib}>Adresse email du client <span style={{ color: PF.orange }}>*</span></label>
+            <input style={champ} type="email" placeholder="client@entreprise.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <label style={{ ...lib, marginTop: 14 }}>Message</label>
+            <textarea style={{ ...champ, minHeight: 200, resize: 'vertical', lineHeight: 1.5 }} value={message} onChange={(e) => setMessage(e.target.value)} />
+            <div style={{ fontSize: 12, color: 'var(--text-muted, #64748b)', marginTop: 8 }}>Le PDF est joint automatiquement.</div>
+          </div>
+        </div>
+        <div style={{ padding: '14px 24px', display: 'flex', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap', borderTop: '1px solid var(--border-color, #e5e7eb)' }}>
+          <button onClick={onClose} disabled={busy} style={{ padding: '11px 22px', borderRadius: 30, border: '1.5px solid var(--border-color, #cbd5e1)', background: 'transparent', color: 'var(--text-primary, #0f172a)', fontWeight: 700, cursor: 'pointer' }}>Fermer</button>
+          <button onClick={telecharger} disabled={busy} style={{ padding: '11px 22px', borderRadius: 30, border: `1.5px solid ${PF.orange}`, background: 'transparent', color: PF.orange, fontWeight: 800, cursor: busy ? 'wait' : 'pointer' }}>⬇ Télécharger le PDF</button>
+          <button onClick={envoyer} disabled={busy || !emailValide} style={{ padding: '11px 26px', borderRadius: 30, border: 'none', color: '#fff', fontWeight: 800, cursor: busy || !emailValide ? 'not-allowed' : 'pointer', opacity: busy || !emailValide ? 0.55 : 1, background: `linear-gradient(135deg, ${PF.orange}, ${PF.orangeDark})`, boxShadow: '0 6px 16px rgba(244,123,32,.4)' }}>{busy ? 'Patientez…' : '✉ Envoyer par email'}</button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 function CommandeClientPanel({ user }) {
   const auth = useAuth();
   const currentUser = user || auth?.user;
@@ -3030,6 +3372,8 @@ function CommandeClientPanel({ user }) {
   const [search, setSearch] = useState('');
   const [quantites, setQuantites] = useState({});
   const [panier, setPanier] = useState([]);
+  const [showProforma, setShowProforma] = useState(false);
+  const [produitDetail, setProduitDetail] = useState(null);
 
   const [clientNom, setClientNom] = useState('');
   const [clientAdresse, setClientAdresse] = useState('');
@@ -3120,7 +3464,7 @@ function CommandeClientPanel({ user }) {
     if (existant) {
       setPanier(panier.map(i => i.id === p.id ? { ...i, quantite: i.quantite + qte } : i));
     } else {
-      setPanier([...panier, { id: p.id, nom: p.nom, prixVente: p.prixVente || 0, quantiteStock: p.quantiteStock, quantite: qte }]);
+      setPanier([...panier, { ...p, prixVente: p.prixVente || 0, quantite: qte }]);
     }
     setQuantites(prev => ({ ...prev, [p.id]: 1 }));
     toast.success(`${qte} × ${p.nom} ajouté`);
@@ -3438,7 +3782,7 @@ function CommandeClientPanel({ user }) {
                       <div style={{ flexShrink: 0 }}>
                         <ProduitPhoto code={p.referencePowertech} size={56} />
                       </div>
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.nom}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
                           <span>Stock : {p.quantiteStock}</span>
@@ -3451,6 +3795,11 @@ function CommandeClientPanel({ user }) {
                           {dansPanier > 0 && <span style={{ color: '#10b981', fontWeight: 700 }}>· {dansPanier} au panier</span>}
                         </div>
                       </div>
+                      <button
+                        onClick={() => setProduitDetail(p)}
+                        title="Voir la désignation complète"
+                        style={{ marginLeft: 'auto', flexShrink: 0, width: 30, height: 30, borderRadius: '50%', border: '1.5px solid var(--border-color, #e2e8f0)', background: 'transparent', cursor: 'pointer', fontSize: 14 }}
+                      >🔍</button>
                     </div>
 
                     <div style={{ fontSize: 17, fontWeight: 800, color: '#3b82f6', marginBottom: 10 }}>{fmt(p.prixVente)} FCFA</div>
@@ -3612,7 +3961,10 @@ function CommandeClientPanel({ user }) {
 
           <div style={{ display: 'flex', gap: 10 }}>
             <button
-              onClick={genererFactureProForma}
+              onClick={() => {
+                if (panier.length === 0) { toast.error('Ajoutez au moins un produit'); return; }
+                setShowProforma(true);
+              }}
               disabled={!panier.length}
               style={{
                 flex: 1, padding: '12px', borderRadius: 40, border: '1.5px solid #6366f1', background: 'transparent',
@@ -3633,6 +3985,20 @@ function CommandeClientPanel({ user }) {
           </div>
         </div>
       </div>
+      {showProforma && (
+        <ProformaModal
+          items={panier}
+          produits={produits}
+          clientNom={clientNom}
+          zoneNom={zoneSelectionnee?.nom}
+          fraisTransport={fraisTransport}
+          vendeurNom={currentUser?.nom}
+          onClose={() => setShowProforma(false)}
+        />
+      )}
+      {produitDetail && (
+        <DesignationModal produit={produitDetail} onClose={() => setProduitDetail(null)} />
+      )}
     </div>
   );
 }
