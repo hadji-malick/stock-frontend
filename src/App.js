@@ -3285,10 +3285,14 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
 
   const envoyer = async () => {
     if (!emailValide) { toast.error('Adresse email du client invalide'); return; }
+    const token = localStorage.getItem('token');
+    if (!token) {
+      toast.error('Session expirée : déconnectez-vous puis reconnectez-vous');
+      return;
+    }
     setBusy(true);
     try {
       const { doc } = await generer();
-      const token = localStorage.getItem('token');
       const pdfBase64 = doc.output('datauristring').split(',')[1];
       await axios.post(
         'http://localhost:8080/api/proforma/envoyer',
