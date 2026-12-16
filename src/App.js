@@ -3298,7 +3298,10 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
       toast.success(`Facture proforma envoyée à ${email.trim()}`);
       onClose();
     } catch (e) {
-      toast.error(e.response?.data?.error || "Échec de l'envoi de l'email");
+      const code = e.response?.status;
+      const detail = e.response?.data?.error || e.response?.data?.message || e.message;
+      console.error('Envoi proforma:', e);
+      toast.error(`Échec (${code || 'réseau'}) : ${detail}`, { duration: 9000 });
     } finally {
       setBusy(false);
     }
