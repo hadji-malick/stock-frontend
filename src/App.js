@@ -3260,7 +3260,6 @@ function DesignationModal({ produit, onClose }) {
 }
 
 function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTransport = 0, vendeurNom, onClose }) {
-  const { token } = useAuth();
   const numero = useMemo(() => genererNumeroProforma(), []);
   const T = useMemo(() => calculerTotauxProforma(items, fraisTransport), [items, fraisTransport]);
   const [email, setEmail] = useState('');
@@ -3289,6 +3288,7 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
     setBusy(true);
     try {
       const { doc } = await generer();
+      const token = localStorage.getItem('token');
       const pdfBase64 = doc.output('datauristring').split(',')[1];
       await axios.post(
         'http://localhost:8080/api/proforma/envoyer',
