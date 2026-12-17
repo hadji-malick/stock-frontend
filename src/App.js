@@ -3065,15 +3065,30 @@ function genererNumeroProforma() {
   return `PF-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
+const reduireImage = (dataUrl, largeurMax = 500) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const ratio = Math.min(1, largeurMax / img.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * ratio);
+      c.height = Math.round(img.height * ratio);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+
 async function construirePDFProforma({ items, produits, clientNom, zoneNom, fraisTransport, numero, vendeurNom }) {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
   const M = 14;
   const T = calculerTotauxProforma(items, fraisTransport);
   const lignes = items.map((i) => ({ ...(produits.find((p) => p.id === i.id) || {}), ...i }));
 
-  const [logoData, photos] = await Promise.all([
+  const [logoBrut, photos] = await Promise.all([
     urlVersDataUrl(logo).catch(() => null),
     Promise.all(
       lignes.map((l) =>
@@ -3081,6 +3096,7 @@ async function construirePDFProforma({ items, produits, clientNom, zoneNom, frai
       )
     ),
   ]);
+  const logoData = logoBrut ? await reduireImage(logoBrut) : null;
 
   if (logoData) {
     const props = doc.getImageProperties(logoData);
@@ -3291,9 +3307,15 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
       return;
     }
     setBusy(true);
+    let tailleKo = 0;
     try {
       const { doc } = await generer();
       const pdfBase64 = doc.output('datauristring').split(',')[1];
+      tailleKo = Math.round(pdfBase64.length / 1024);
+      if (pdfBase64.length > 4_800_000) {
+        toast.error(`PDF trop volumineux (${tailleKo} Ko encodé). Retirez des produits ou prévenez le support.`, { duration: 9000 });
+        return;
+      }
       await axios.post(
         'http://localhost:8080/api/proforma/envoyer',
         { email: email.trim(), clientNom: clientNom || '', numero, message, pdfBase64, expediteurNom: vendeurNom || '' },
@@ -3305,7 +3327,7 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
       const code = e.response?.status;
       const detail = e.response?.data?.error || e.response?.data?.message || e.message;
       console.error('Envoi proforma:', e);
-      toast.error(`Échec (${code || 'réseau'}) : ${detail}`, { duration: 9000 });
+      toast.error(`Échec (${code || 'réseau'}) : ${detail} — PDF ${tailleKo} Ko`, { duration: 9000 });
     } finally {
       setBusy(false);
     }
