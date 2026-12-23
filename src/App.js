@@ -3022,13 +3022,14 @@ const exportExcel = () => {
 // ======================= PRO FORMA + DÉSIGNATION =======================
 const PF = { orange: '#f47b20', orangeDark: '#d9650f', navy: '#0f172a' };
 
-const ENTREPRISE = { nom: 'POWERTECH ENGINEERING GROUP', adresse: 'Dakar, Sénégal', tel: '(+221) 766432045' };
+// ======================= PRO FORMA : NOUVEAU DESIGN =======================
+const ENTREPRISE = { nom: 'POWERTECH ENGINEERING GROUP', adresse: 'Dakar, Sénégal', tel: '(+221) 76 643 20 45' };
 
 const CONDITIONS_PROFORMA = [
-  "Validité de l'offre : 30 jours à compter de la date d'émission.",
-  'Prix exprimés en FCFA, hors taxes. TVA de 18 % appliquée sur le total hors taxes.',
-  'Paiement : à la commande.',
-  'Délai de livraison : selon disponibilité des articles en stock.',
+  ['Validité', "30 jours à compter de l'émission."],
+  ['Prix', 'en FCFA HT, TVA de 18 % sur le total HT.'],
+  ['Paiement', 'à la commande.'],
+  ['Livraison', 'selon disponibilité en stock.'],
 ];
 
 const fcfa = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
@@ -3080,6 +3081,56 @@ const reduireImage = (dataUrl, largeurMax = 500) =>
     img.src = dataUrl;
   });
 
+// ---------- Montant en toutes lettres (français) ----------
+const NB_UNITES = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze', 'douze', 'treize', 'quatorze', 'quinze', 'seize', 'dix-sept', 'dix-huit', 'dix-neuf'];
+const NB_DIZAINES = ['', '', 'vingt', 'trente', 'quarante', 'cinquante', 'soixante'];
+
+function nbMoins100(n) {
+  if (n < 20) return NB_UNITES[n];
+  const d = Math.floor(n / 10);
+  const u = n % 10;
+  if (d <= 6) {
+    if (u === 0) return NB_DIZAINES[d];
+    if (u === 1) return `${NB_DIZAINES[d]} et un`;
+    return `${NB_DIZAINES[d]}-${NB_UNITES[u]}`;
+  }
+  if (d === 7) return u === 1 ? 'soixante et onze' : `soixante-${NB_UNITES[10 + u]}`;
+  if (d === 8) return u === 0 ? 'quatre-vingts' : `quatre-vingt-${NB_UNITES[u]}`;
+  return `quatre-vingt-${NB_UNITES[10 + u]}`;
+}
+
+function nbMoins1000(n, final) {
+  const c = Math.floor(n / 100);
+  const r = n % 100;
+  let s = '';
+  if (c > 0) {
+    s = c === 1 ? 'cent' : `${NB_UNITES[c]} cent`;
+    if (r === 0 && c > 1 && final) s += 's';
+  }
+  if (r > 0) {
+    let t = nbMoins100(r);
+    if (r === 80 && !final) t = 'quatre-vingt';
+    s += (s ? ' ' : '') + t;
+  }
+  return s;
+}
+
+function nombreEnLettres(valeur) {
+  const n = Math.round(Math.abs(Number(valeur) || 0));
+  if (n === 0) return 'zéro';
+  const milliards = Math.floor(n / 1e9);
+  const millions = Math.floor((n % 1e9) / 1e6);
+  const milliers = Math.floor((n % 1e6) / 1e3);
+  const reste = n % 1e3;
+  const parts = [];
+  if (milliards) parts.push(`${nbMoins1000(milliards, true)} milliard${milliards > 1 ? 's' : ''}`);
+  if (millions) parts.push(`${nbMoins1000(millions, true)} million${millions > 1 ? 's' : ''}`);
+  if (milliers) parts.push(milliers === 1 ? 'mille' : `${nbMoins1000(milliers, false)} mille`);
+  if (reste) parts.push(nbMoins1000(reste, true));
+  return parts.join(' ');
+}
+
+// ---------- Génération du PDF ----------
 async function construirePDFProforma({ items, produits, clientNom, zoneNom, fraisTransport, numero, vendeurNom }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const W = doc.internal.pageSize.getWidth();
@@ -3087,6 +3138,13 @@ async function construirePDFProforma({ items, produits, clientNom, zoneNom, frai
   const M = 14;
   const T = calculerTotauxProforma(items, fraisTransport);
   const lignes = items.map((i) => ({ ...(produits.find((p) => p.id === i.id) || {}), ...i }));
+
+  const NAVY = [15, 23, 42];
+  const ORANGE = [244, 123, 32];
+  const ORANGE_D = [217, 101, 15];
+  const MUTED = [100, 116, 139];
+  const LINE = [226, 232, 240];
+  const SOFT = [248, 250, 252];
 
   const [logoBrut, photos] = await Promise.all([
     urlVersDataUrl(logo).catch(() => null),
@@ -3098,49 +3156,109 @@ async function construirePDFProforma({ items, produits, clientNom, zoneNom, frai
   ]);
   const logoData = logoBrut ? await reduireImage(logoBrut) : null;
 
-  if (logoData) {
-    const props = doc.getImageProperties(logoData);
-    const lw = 46;
-    const lh = (props.height / props.width) * lw;
-    doc.addImage(logoData, formatImage(logoData), M, 10, lw, lh);
-  }
   const dateEmission = new Date();
   const dateValidite = new Date(Date.now() + 30 * 24 * 3600 * 1000);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(20);
-  doc.setTextColor(244, 123, 32);
-  doc.text('FACTURE PROFORMA', W - M, 17, { align: 'right' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`N° ${numero}`, W - M, 23, { align: 'right' });
-  doc.text(`Date : ${dateEmission.toLocaleDateString('fr-FR')}`, W - M, 28, { align: 'right' });
-  doc.text(`Valable jusqu'au : ${dateValidite.toLocaleDateString('fr-FR')}`, W - M, 33, { align: 'right' });
-  doc.setDrawColor(244, 123, 32);
-  doc.setLineWidth(0.8);
-  doc.line(M, 38, W - M, 38);
+  const zone = zoneNom || 'Retrait en magasin';
 
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(M, 43, W - 2 * M, 24, 2, 2, 'F');
+  doc.setFillColor(...NAVY);
+  doc.rect(0, 0, W, 44, 'F');
+  doc.setFillColor(...ORANGE);
+  doc.rect(0, 44, W, 1.6, 'F');
+
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(M, 9, 50, 19, 3, 3, 'F');
+  if (logoData) {
+    const pr = doc.getImageProperties(logoData);
+    const lh = 12;
+    const lw = (pr.width / pr.height) * lh;
+    doc.addImage(logoData, formatImage(logoData), M + (50 - lw) / 2, 9 + (19 - lh) / 2, lw, lh);
+  }
+
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text('CLIENT', M + 4, 49);
-  doc.text('LIVRAISON', W / 2 + 4, 49);
-  doc.setFontSize(11);
-  doc.setTextColor(15, 23, 42);
-  doc.text(clientNom || 'Client', M + 4, 56);
-  doc.text(zoneNom || 'Retrait en magasin', W / 2 + 4, 56);
+  doc.setTextColor(255, 255, 255);
+  doc.text('Powertech Engineering Group', M, 38);
+  const wNom = doc.getTextWidth('Powertech Engineering Group ');
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Établie par : ${vendeurNom || ''}`, M + 4, 62);
-  if (zoneNom && T.transport > 0) doc.text(`Frais de transport : ${fcfa(T.transport)} FCFA`, W / 2 + 4, 62);
+  doc.setTextColor(203, 213, 225);
+  doc.text(`·  ${ENTREPRISE.adresse}  ·  ${ENTREPRISE.tel}`, M + wNom, 38);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(253, 186, 116);
+  doc.text('DOCUMENT COMMERCIAL', W - M, 12.5, { align: 'right' });
+  doc.setFontSize(21);
+  doc.setTextColor(255, 255, 255);
+  doc.text('FACTURE', W - M, 21.5, { align: 'right' });
+  doc.text('PROFORMA', W - M, 30, { align: 'right' });
+  doc.setFontSize(8.5);
+  const txtNum = `N° ${numero}`;
+  const wPill = doc.getTextWidth(txtNum) + 10;
+  doc.setFillColor(...ORANGE);
+  doc.roundedRect(W - M - wPill, 33, wPill, 7, 3.5, 3.5, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.text(txtNum, W - M - wPill / 2, 37.7, { align: 'center' });
+
+  const cy = 53;
+  const ch = 24;
+  const gap = 4.5;
+  const cw = (W - 2 * M - 2 * gap) / 3;
+  const carte = (i, label) => {
+    const x = M + i * (cw + gap);
+    doc.setFillColor(...SOFT);
+    doc.setDrawColor(...LINE);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(x, cy, cw, ch, 2.5, 2.5, 'FD');
+    doc.setFillColor(...ORANGE);
+    doc.roundedRect(x, cy + 4, 0.9, ch - 8, 0.45, 0.45, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...ORANGE_D);
+    doc.text(label, x + 5, cy + 6);
+    return x + 5;
+  };
+  const sousTexte = (txt, x, y, gras) => {
+    doc.setFont('helvetica', gras ? 'bold' : 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(...(gras ? NAVY : MUTED));
+    doc.text(txt, x, y);
+  };
+  const valeur = (txt, x) => {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.setTextColor(...NAVY);
+    doc.text(doc.splitTextToSize(txt, cw - 9)[0], x, cy + 13);
+  };
+
+  let x0 = carte(0, 'CLIENT');
+  valeur(clientNom || 'Client', x0);
+  sousTexte(zone, x0, cy + 18.5, false);
+
+  x0 = carte(1, 'LIVRAISON');
+  valeur(zone, x0);
+  if (T.transport > 0) {
+    sousTexte('Frais de transport', x0, cy + 18.5, false);
+    sousTexte(`${fcfa(T.transport)} FCFA`, x0, cy + 22.2, true);
+  } else {
+    sousTexte('Sans frais de transport', x0, cy + 18.5, false);
+  }
+
+  x0 = carte(2, 'DOCUMENT');
+  const ligneDoc = (lib, val, y) => {
+    sousTexte(lib, x0, y, false);
+    const w = doc.getTextWidth(`${lib} `);
+    sousTexte(val, x0 + w, y, true);
+  };
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  ligneDoc('Émise le', dateEmission.toLocaleDateString('fr-FR'), cy + 12);
+  ligneDoc("Valable jusqu'au", dateValidite.toLocaleDateString('fr-FR'), cy + 16.6);
+  ligneDoc('Établie par', vendeurNom || '-', cy + 21.2);
 
   autoTable(doc, {
-    startY: 73,
-    margin: { left: M, right: M, bottom: 28 },
-    head: [['', 'Réf. Powertech', 'Désignation', 'Qté', 'PU HT (FCFA)', 'Total HT (FCFA)']],
+    startY: 85,
+    margin: { left: M, right: M, top: 20, bottom: 26 },
+    head: [['', 'Référence', 'Désignation', 'Qté', 'PU HT', 'Total HT']],
     body: lignes.map((l) => [
       '',
       l.referencePowertech || l.reference || '-',
@@ -3150,79 +3268,179 @@ async function construirePDFProforma({ items, produits, clientNom, zoneNom, frai
       fcfa((Number(l.prixVente) || 0) * (Number(l.quantite) || 0)),
     ]),
     theme: 'grid',
-    styles: { fontSize: 8.5, cellPadding: 2, valign: 'middle', lineColor: [226, 232, 240], lineWidth: 0.2, minCellHeight: 14, overflow: 'linebreak' },
-    headStyles: { fillColor: [15, 23, 42], textColor: 255, fontStyle: 'bold', halign: 'center', minCellHeight: 9 },
+    styles: { fontSize: 8.5, cellPadding: 2.2, valign: 'middle', lineColor: LINE, lineWidth: 0.2, minCellHeight: 16, overflow: 'linebreak', textColor: NAVY },
+    headStyles: { fillColor: NAVY, textColor: 255, fontStyle: 'bold', fontSize: 7.5, minCellHeight: 9, lineColor: NAVY },
+    alternateRowStyles: { fillColor: [251, 252, 254] },
     columnStyles: {
-      0: { cellWidth: 16 },
-      1: { cellWidth: 28 },
-      2: { cellWidth: 72 },
-      3: { cellWidth: 12, halign: 'center' },
-      4: { cellWidth: 26, halign: 'right' },
-      5: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
+      0: { cellWidth: 17 },
+      1: { cellWidth: 27, fontStyle: 'bold', textColor: ORANGE_D, fontSize: 7.8 },
+      2: { cellWidth: 68, fontStyle: 'bold' },
+      3: { cellWidth: 12, halign: 'center', fontStyle: 'bold' },
+      4: { cellWidth: 28, halign: 'right' },
+      5: { cellWidth: 30, halign: 'right', fontStyle: 'bold' },
     },
-    didDrawCell: (data) => {
-      if (data.section === 'body' && data.column.index === 0) {
-        const img = photos[data.row.index];
+    didParseCell: (d) => {
+      if (d.section === 'head' && d.column.index >= 3) d.cell.styles.halign = d.column.index === 3 ? 'center' : 'right';
+    },
+    didDrawCell: (d) => {
+      if (d.section === 'body' && d.column.index === 0) {
+        const img = photos[d.row.index];
+        const fs = 13;
+        const fx = d.cell.x + (d.cell.width - fs) / 2;
+        const fy = d.cell.y + (d.cell.height - fs) / 2;
+        doc.setFillColor(255, 255, 255);
+        doc.setDrawColor(...LINE);
+        doc.setLineWidth(0.25);
+        doc.roundedRect(fx, fy, fs, fs, 2, 2, 'FD');
         if (img) {
-          try { doc.addImage(img, formatImage(img), data.cell.x + 1.5, data.cell.y + 1.5, 11, 11); } catch (e) { /* photo ignorée */ }
+          try {
+            const pr = doc.getImageProperties(img);
+            const max = 11;
+            const r = Math.min(max / pr.width, max / pr.height);
+            const iw = pr.width * r;
+            const ih = pr.height * r;
+            doc.addImage(img, formatImage(img), fx + (fs - iw) / 2, fy + (fs - ih) / 2, iw, ih);
+          } catch (e) { /* photo ignorée */ }
         }
       }
     },
   });
 
-  let y = doc.lastAutoTable.finalY + 8;
-  if (y > H - 90) { doc.addPage(); y = 20; }
-  const bx = W - M - 84;
-  const rows = [['Total produits HT', T.totalProduits]];
-  if (T.transport > 0) rows.push([`Transport (${zoneNom})`, T.transport]);
-  rows.push(['Total HT', T.totalHT], ['TVA (18 %)', T.tva]);
-  doc.setFontSize(10);
-  rows.forEach(([lib, val]) => {
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(71, 85, 105);
-    doc.text(lib, bx, y);
-    doc.setTextColor(15, 23, 42);
-    doc.text(`${fcfa(val)} FCFA`, W - M, y, { align: 'right' });
-    y += 6.5;
-  });
-  doc.setFillColor(244, 123, 32);
-  doc.roundedRect(bx - 4, y - 3, 88, 11, 2, 2, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(255, 255, 255);
-  doc.text('TOTAL TTC', bx, y + 4.2);
-  doc.text(`${fcfa(T.totalTTC)} FCFA`, W - M, y + 4.2, { align: 'right' });
-  y += 22;
-
-  if (y > H - 55) { doc.addPage(); y = 20; }
+  let y = doc.lastAutoTable.finalY + 9;
+  const txtLettres = (() => {
+    const t = `${nombreEnLettres(T.totalTTC)} francs CFA, toutes taxes comprises.`;
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  })();
+  const gW = 96;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.setTextColor(15, 23, 42);
-  doc.text('CONDITIONS', M, y);
-  y += 5;
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  CONDITIONS_PROFORMA.forEach((c) => {
-    const l = doc.splitTextToSize(`• ${c}`, W - 2 * M);
-    doc.text(l, M, y);
-    y += 4.5 * l.length;
+  const lignesLettres = doc.splitTextToSize(txtLettres, gW - 10);
+  const hLettres = 12 + lignesLettres.length * 4.4;
+  const hCond = 8 + CONDITIONS_PROFORMA.length * 6;
+  const hTotaux = (T.transport > 0 ? 4 : 3) * 8 + 4 + 16 + 2;
+  const hBloc = Math.max(hLettres + 5 + hCond, hTotaux);
+  if (y + hBloc + 8 + 26 > H - 24) { doc.addPage(); y = 22; }
+
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.3);
+  doc.setLineDashPattern([1.2, 1.2], 0);
+  doc.setFillColor(...SOFT);
+  doc.roundedRect(M, y, gW, hLettres, 2.5, 2.5, 'FD');
+  doc.setLineDashPattern([], 0);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...MUTED);
+  doc.text('ARRÊTÉE À LA SOMME DE', M + 5, y + 6);
+  doc.setFontSize(9);
+  doc.setTextColor(...ORANGE_D);
+  doc.text(lignesLettres, M + 5, y + 11.5, { lineHeightFactor: 1.35 });
+
+  let yc = y + hLettres + 7;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(6.5);
+  doc.setTextColor(...MUTED);
+  doc.text('CONDITIONS', M, yc);
+  yc += 5;
+  CONDITIONS_PROFORMA.forEach(([titre, texte], i) => {
+    doc.setFillColor(...ORANGE);
+    doc.circle(M + 2.2, yc - 1.1, 2.1, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(255, 255, 255);
+    doc.text(String(i + 1), M + 2.2, yc - 0.1, { align: 'center' });
+    doc.setFontSize(8.2);
+    doc.setTextColor(...NAVY);
+    doc.text(`${titre} :`, M + 6.5, yc);
+    const wt = doc.getTextWidth(`${titre} : `);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(51, 65, 85);
+    doc.text(texte, M + 6.5 + wt, yc);
+    yc += 6;
   });
+
+  const tw = 78;
+  const tx = W - M - tw;
+  doc.setDrawColor(...LINE);
+  doc.setFillColor(255, 255, 255);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(tx, y, tw, hTotaux, 3, 3, 'FD');
+  const lignesT = [['Total produits HT', T.totalProduits]];
+  if (T.transport > 0) lignesT.push([`Transport (${zone})`, T.transport]);
+  lignesT.push(['Total HT', T.totalHT], ['TVA (18 %)', T.tva]);
+  let yt = y;
+  lignesT.forEach(([lib, val], i) => {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.8);
+    doc.setTextColor(...MUTED);
+    doc.text(doc.splitTextToSize(lib, 40)[0], tx + 5, yt + 5.4);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...NAVY);
+    doc.text(`${fcfa(val)} FCFA`, tx + tw - 5, yt + 5.4, { align: 'right' });
+    yt += 8;
+    if (i < lignesT.length) {
+      doc.setDrawColor(...LINE);
+      doc.line(tx + 3, yt, tx + tw - 3, yt);
+    }
+  });
+  doc.setFillColor(...ORANGE);
+  doc.roundedRect(tx + 2, yt + 2, tw - 4, 14, 2.5, 2.5, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('TOTAL TTC', tx + 6, yt + 10.4);
+  doc.setFontSize(8);
+  const wUnit = doc.getTextWidth(' FCFA');
+  doc.text(' FCFA', tx + tw - 6, yt + 10.4, { align: 'right' });
+  doc.setFontSize(13);
+  doc.text(fcfa(T.totalTTC), tx + tw - 6 - wUnit - 1.4, yt + 10.6, { align: 'right' });
+
+  const ys = y + hBloc + 8;
+  const sw = (W - 2 * M - 5) / 2;
+  const signature = (i, titre, bas) => {
+    const x = M + i * (sw + 5);
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineWidth(0.3);
+    doc.setLineDashPattern([1.2, 1.2], 0);
+    doc.roundedRect(x, ys, sw, 24, 2.5, 2.5, 'S');
+    doc.setLineDashPattern([], 0);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.5);
+    doc.setTextColor(...MUTED);
+    doc.text(titre, x + 4.5, ys + 6);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(bas, x + 4.5, ys + 20.5);
+  };
+  signature(0, 'BON POUR ACCORD  -  LE CLIENT', 'Date, nom et signature');
+  signature(1, 'CACHET ET SIGNATURE  -  POWERTECH', vendeurNom || '');
 
   const n = doc.getNumberOfPages();
   for (let p = 1; p <= n; p++) {
     doc.setPage(p);
-    doc.setDrawColor(244, 123, 32);
-    doc.setLineWidth(0.6);
-    doc.line(M, H - 18, W - M, H - 18);
+    try {
+      doc.setGState(new doc.GState({ opacity: 0.05 }));
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(82);
+      doc.setTextColor(...ORANGE);
+      doc.text('PROFORMA', W / 2, H / 2 + 14, { align: 'center', angle: 28 });
+      doc.setGState(new doc.GState({ opacity: 1 }));
+    } catch (e) { /* filigrane ignoré */ }
+
+    doc.setFillColor(...NAVY);
+    doc.rect(0, H - 17, W, 17, 'F');
+    doc.setFillColor(...ORANGE);
+    doc.rect(0, H - 17, W, 1, 'F');
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
-    doc.setTextColor(15, 23, 42);
-    doc.text(ENTREPRISE.nom, M, H - 13);
+    doc.setTextColor(255, 255, 255);
+    doc.text(ENTREPRISE.nom, M, H - 9.5);
     doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 116, 139);
-    doc.text(`${ENTREPRISE.adresse}  |  Tel : ${ENTREPRISE.tel}`, M, H - 9);
-    doc.text(`Facture proforma ${numero}  -  Page ${p}/${n}`, W - M, H - 9, { align: 'right' });
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(`${ENTREPRISE.adresse}  |  Tél : ${ENTREPRISE.tel}`, M, H - 5.2);
+    doc.text(`Facture proforma ${numero}`, W - M, H - 9.5, { align: 'right' });
+    doc.text(`Page ${p} / ${n}`, W - M, H - 5.2, { align: 'right' });
   }
   return { doc, totaux: T };
 }
@@ -3280,7 +3498,7 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
   const T = useMemo(() => calculerTotauxProforma(items, fraisTransport), [items, fraisTransport]);
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState(
-    `Bonjour${clientNom ? ' ' + clientNom : ''},\n\nSuite à notre échange, veuillez trouver ci-joint notre facture proforma n° ${numero}.\n\nElle reste valable 30 jours. Nous restons à votre disposition pour toute précision et pour finaliser votre commande.\n\nCordialement,\n${vendeurNom || ''}\nPowertech Engineering Group`
+    `Suite à notre échange, veuillez trouver ci-joint notre facture proforma n° ${numero}.\n\nElle reste valable 30 jours. Nous restons à votre disposition pour toute précision et pour finaliser votre commande.`
   );
   const [busy, setBusy] = useState(false);
   const emailValide = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email.trim());
@@ -3318,7 +3536,19 @@ function ProformaModal({ items, produits = [], clientNom, zoneNom, fraisTranspor
       }
       await axios.post(
         'http://localhost:8080/api/proforma/envoyer',
-        { email: email.trim(), clientNom: clientNom || '', numero, message, pdfBase64, expediteurNom: vendeurNom || '' },
+        {
+          email: email.trim(),
+          clientNom: clientNom || '',
+          numero,
+          message,
+          pdfBase64,
+          expediteurNom: vendeurNom || '',
+          totalTtc: fcfa(T.totalTTC),
+          dateEmission: new Date().toLocaleDateString('fr-FR'),
+          dateValidite: new Date(Date.now() + 30 * 24 * 3600 * 1000).toLocaleDateString('fr-FR'),
+          nbArticles: items.length,
+          zoneNom: zoneNom || '',
+        },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       toast.success(`Facture proforma envoyée à ${email.trim()}`);
