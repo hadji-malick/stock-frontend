@@ -17,6 +17,8 @@ const palette = (dark) => ({
   shadow: dark ? '0 6px 24px rgba(0,0,0,.35)' : '0 6px 24px rgba(15,23,42,.08)',
 });
 
+const prixTxt = (p) => `${(Number(p.prixVente) || 0).toLocaleString('fr-FR')} FCFA`;
+
 function etat(p) {
   const q = Number(p.quantiteStock) || 0;
   const seuil = Number(p.seuilAlerte) || 1;
@@ -77,14 +79,15 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
   }, [produits]);
 
   const kpis = useMemo(() => {
-    let unites = 0, bas = 0, rupture = 0;
+    let unites = 0, bas = 0, rupture = 0, valeur = 0;
     produits.forEach((p) => {
       unites += Number(p.quantiteStock) || 0;
+      valeur += (Number(p.quantiteStock) || 0) * (Number(p.prixVente) || 0);
       const e = etat(p).cle;
       if (e === 'bas') bas++;
       if (e === 'rupture') rupture++;
     });
-    return { refs: produits.length, unites, bas, rupture };
+    return { refs: produits.length, unites, bas, rupture, valeur };
   }, [produits]);
 
   const liste = useMemo(() => {
@@ -135,7 +138,7 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
     color: actif ? couleur : C.text, fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0, transition: 'all .15s',
   });
   const champ = {
-    background: C.card, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: '10px 12px',
+    maxWidth: '100%', background: C.card, color: C.text, border: `1px solid ${C.border}`, borderRadius: 12, padding: '10px 12px',
     fontSize: 13, outline: 'none', fontFamily: 'inherit',
   };
 
@@ -182,6 +185,10 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
               <span style={{ fontSize: 11, fontWeight: 600, color: C.sub, background: C.card2, padding: '3px 9px', borderRadius: 8 }}>📍 {p.emplacement}</span>
             )}
           </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: C.card2, borderRadius: 10, padding: '7px 10px' }}>
+            <span style={{ fontSize: 11, color: C.sub, fontWeight: 600 }}>Prix de vente</span>
+            <span style={{ fontSize: 13.5, fontWeight: 800, color: ORANGE }}>{prixTxt(p)}</span>
+          </div>
           <div style={{ marginTop: 'auto' }}><Jauge p={p} /></div>
         </div>
       </div>
@@ -198,6 +205,7 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
         <td style={{ padding: '8px 12px', color: C.text, fontSize: 13, fontWeight: 600, minWidth: 260 }}>{p.designation || p.nom}</td>
         <td style={{ padding: '8px 12px', color: C.sub, fontSize: 12 }}>{p.marque}</td>
         <td style={{ padding: '8px 12px', color: C.sub, fontSize: 12, whiteSpace: 'nowrap' }}>{p.emplacement}</td>
+        <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 700, color: ORANGE, whiteSpace: 'nowrap' }}>{prixTxt(p)}</td>
         <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 800, color: C.text }}>{p.quantiteStock}</td>
         <td style={{ padding: '8px 12px' }}>
           <span style={{ fontSize: 11, fontWeight: 700, color: e.couleur, background: `${e.couleur}1f`, padding: '3px 9px', borderRadius: 999, whiteSpace: 'nowrap' }}>{e.label}</span>
@@ -207,35 +215,36 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
   };
 
   const Kpi = ({ titre, valeur, couleur, icone }) => (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center', boxShadow: C.shadow }}>
+    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: '14px 16px', display: 'flex', gap: 12, alignItems: 'center', boxShadow: C.shadow, minWidth: 0 }}>
       <div style={{ width: 42, height: 42, borderRadius: 12, display: 'grid', placeItems: 'center', background: `${couleur}22`, fontSize: 20 }}>{icone}</div>
       <div>
-        <div style={{ fontSize: 22, fontWeight: 800, color: C.text, lineHeight: 1 }}>{valeur}</div>
+        <div style={{ fontSize: 22, fontWeight: 800, color: C.text, lineHeight: 1, overflowWrap: 'anywhere' }}>{valeur}</div>
         <div style={{ fontSize: 12, color: C.sub, marginTop: 4 }}>{titre}</div>
       </div>
     </div>
   );
 
   return (
-    <div style={{ color: C.text, fontFamily: 'inherit' }}>
+    <div style={{ color: C.text, fontFamily: 'inherit', width: '100%', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', contain: 'inline-size' }}>
       <style>{`.ct-carte:hover{transform:translateY(-3px);border-color:${ORANGE}!important}
         .ct-scroll{scrollbar-width:thin}.ct-scroll::-webkit-scrollbar{height:6px}.ct-scroll::-webkit-scrollbar-thumb{background:${C.border};border-radius:9px}`}</style>
 
       {/* KPI */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 12, marginBottom: 18 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(min(190px,100%),1fr))', gap: 12, marginBottom: 18 }}>
         <Kpi titre="Références" valeur={kpis.refs} couleur={ORANGE} icone="📦" />
         <Kpi titre="Unités en stock" valeur={kpis.unites.toLocaleString('fr-FR')} couleur="#22c55e" icone="🧮" />
         <Kpi titre="Stock bas" valeur={kpis.bas} couleur="#f59e0b" icone="⚠️" />
         <Kpi titre="Ruptures" valeur={kpis.rupture} couleur="#ef4444" icone="⛔" />
+        <Kpi titre="Valeur du stock (FCFA)" valeur={kpis.valeur.toLocaleString('fr-FR')} couleur="#3b82f6" icone="💰" />
       </div>
 
       {/* Recherche + actions */}
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <div style={{ position: 'relative', flex: '1 1 320px' }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14, maxWidth: '100%' }}>
+        <div style={{ position: 'relative', flex: '1 1 260px', minWidth: 0 }}>
           <span style={{ position: 'absolute', left: 14, top: 10, opacity: .6 }}>🔎</span>
           <input value={q} onChange={(e) => setQ(e.target.value)}
             placeholder="Rechercher : désignation, marque, code, référence, emplacement…"
-            style={{ ...champ, width: '100%', boxSizing: 'border-box', paddingLeft: 40, height: 40 }} />
+            style={{ ...champ, width: '100%', minWidth: 0, boxSizing: 'border-box', paddingLeft: 40, height: 40 }} />
         </div>
         <select value={marque} onChange={(e) => setMarque(e.target.value)} style={champ}>
           <option value="">Toutes les marques</option>
@@ -268,7 +277,7 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
       </div>
 
       {/* Familles */}
-      <div className="ct-scroll" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8 }}>
+      <div className="ct-scroll" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 8, width: '100%', maxWidth: '100%', minWidth: 0 }}>
         <div style={chip(!fam)} onClick={() => { setFam(''); setSf(''); }}>✨ Tout <b>{produits.length}</b></div>
         {FAMILLES.map((f) => (
           <div key={f.code} style={chip(fam === f.code, f.couleur)} onClick={() => { setFam(fam === f.code ? '' : f.code); setSf(''); }}>
@@ -277,7 +286,7 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
         ))}
       </div>
       {fam && (
-        <div className="ct-scroll" style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '4px 0 8px' }}>
+        <div className="ct-scroll" style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '4px 0 8px', width: '100%', maxWidth: '100%', minWidth: 0 }}>
           <div style={{ ...chip(!sf, famInfo(fam)?.couleur), padding: '6px 12px', fontSize: 12 }} onClick={() => setSf('')}>Toutes</div>
           {sousListe.map((s) => (
             <div key={s.code} style={{ ...chip(sf === s.code, famInfo(fam)?.couleur), padding: '6px 12px', fontSize: 12, opacity: compteSf[s.code] ? 1 : .45 }}
@@ -303,7 +312,7 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
       )}
 
       {vue === 'grille' && liste.length > 0 && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(270px,1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(min(270px,100%),1fr))', gap: 14 }}>
           {liste.slice(0, limite).map((p) => <Carte key={p.id ?? p.referencePowertech} p={p} />)}
         </div>
       )}
@@ -312,8 +321,8 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ textAlign: 'left', color: C.sub, fontSize: 11, textTransform: 'uppercase', letterSpacing: .5 }}>
-                {['', 'Code', 'Désignation', 'Marque', 'Empl.', 'Qté', 'État'].map((h, i) => (
-                  <th key={i} style={{ padding: '10px 12px', textAlign: h === 'Qté' ? 'right' : 'left' }}>{h}</th>
+                {['', 'Code', 'Désignation', 'Marque', 'Empl.', 'Prix (FCFA)', 'Qté', 'État'].map((h, i) => (
+                  <th key={i} style={{ padding: '10px 12px', textAlign: h === 'Qté' || h.startsWith('Prix') ? 'right' : 'left' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -361,7 +370,7 @@ export default function CatalogueStock({ produits = [], theme = 'dark', canEdit 
                 {lig('Emplacement', p.emplacement)}
                 {lig('Famille', f?.nom)}
                 {lig('Sous-famille', s?.nom)}
-                {Number(p.prixVente) > 0 && lig('Prix de vente', `${Number(p.prixVente).toLocaleString('fr-FR')} FCFA`)}
+                {lig('Prix de vente', prixTxt(p))}
               </div>
               {canEdit && (
                 <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
